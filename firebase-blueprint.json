@@ -1,0 +1,588 @@
+{
+  "entities": {
+    "CloudSave": {
+      "title": "CloudSave",
+      "description": "Private player cloud save storing the active Central 190 dispatch operation state and city metadata.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the authenticated Firebase user who owns this cloud save."
+        },
+        "cityId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Identifier for the active city preset or custom searched Brazilian city."
+        },
+        "cityName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the Brazilian city."
+        },
+        "cityState": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$",
+          "description": "Two-letter Brazilian state abbreviation (UF)."
+        },
+        "cityRegion": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Metropolitan area or state region label."
+        },
+        "cityDescription": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Short operational description of the city."
+        },
+        "cityCenter": {
+          "type": "array",
+          "description": "Two-element [longitude, latitude] geographic center coordinate."
+        },
+        "cityControl": {
+          "type": "number",
+          "description": "Current city operational control percentage between 0 and 100."
+        },
+        "fastResolvedCount": {
+          "type": "number",
+          "description": "Number of emergency calls resolved within the fast response window."
+        },
+        "endlessMode": {
+          "type": "boolean",
+          "description": "Whether the player continued past the shift target in endless mode."
+        },
+        "skinId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Optional automatically assigned mandatory state skin ID."
+        },
+        "skinMandatory": {
+          "type": "boolean",
+          "description": "Whether the assigned state skin is mandatory."
+        },
+        "game": {
+          "type": "object",
+          "description": "Native Firestore map containing the serialized simulation state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save document was first created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the cloud save document was last saved."
+        }
+      },
+      "required": [
+        "ownerId",
+        "cityId",
+        "cityName",
+        "cityState",
+        "cityRegion",
+        "cityDescription",
+        "cityCenter",
+        "cityControl",
+        "fastResolvedCount",
+        "endlessMode",
+        "game",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "MasterSettings": {
+      "title": "MasterSettings",
+      "description": "Global system configuration controlled exclusively by Admin Master.",
+      "type": "object",
+      "properties": {
+        "mandatorySkin": { "type": "boolean" },
+        "automaticSkinAssignment": { "type": "boolean" },
+        "playerCanChangeSkin": { "type": "boolean" },
+        "playerCanRemoveSkin": { "type": "boolean" },
+        "adminMasterOnly": { "type": "boolean" },
+        "requireSkinForEveryState": { "type": "boolean" },
+        "startingMoney": { "type": "number" },
+        "shiftTarget": { "type": "number" },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "mandatorySkin",
+        "automaticSkinAssignment",
+        "playerCanChangeSkin",
+        "playerCanRemoveSkin",
+        "adminMasterOnly",
+        "requireSkinForEveryState",
+        "startingMoney",
+        "shiftTarget",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "StateSkin": {
+      "title": "StateSkin",
+      "description": "Official mandatory skin assigned automatically to vehicles operating in a specific Brazilian state (UF).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "state": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "active": { "type": "boolean" },
+        "preset": { "type": "string", "maxLength": 40 },
+        "imageData": { "type": "string", "maxLength": 260000 },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "state",
+        "name",
+        "active",
+        "preset",
+        "imageData",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AdminActionLog": {
+      "title": "AdminActionLog",
+      "description": "Immutable audit log entry recording administrative changes performed by Admin Master.",
+      "type": "object",
+      "properties": {
+        "adminUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "adminEmail": { "type": "string", "minLength": 5, "maxLength": 120 },
+        "action": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "pattern": "^[A-Z0-9_]+$"
+        },
+        "detail": { "type": "string", "maxLength": 200 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "adminEmail", "action", "detail", "timestamp"]
+    },
+    "ChatProfile": {
+      "title": "ChatProfile",
+      "description": "Public non-PII player chat identity, active city/state for room access control, skin badge, and online presence.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "citySlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "state": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "skinName": { "type": "string", "maxLength": 60 },
+        "skinColor": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "skinId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "online": { "type": "boolean" },
+        "lastSeenAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "city",
+        "citySlug",
+        "state",
+        "skinName",
+        "skinColor",
+        "skinId",
+        "online",
+        "lastSeenAt",
+        "updatedAt"
+      ]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time text-only chat message persisted inside a room subcollection (general, state_<UF>, or city_<slug>_<UF>).",
+      "type": "object",
+      "properties": {
+        "playerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "playerName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "playerSkinName": { "type": "string", "maxLength": 60 },
+        "playerSkinColor": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "playerSkinId": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "message": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "chatRoom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^(general|state_[A-Z]{2}|city_[a-z0-9_]+_[A-Z]{2})$"
+        },
+        "roomType": { "type": "string", "enum": ["city", "state", "general"] },
+        "city": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "citySlug": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_]+$"
+        },
+        "state": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "deleted": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "playerId",
+        "playerName",
+        "playerSkinName",
+        "playerSkinColor",
+        "playerSkinId",
+        "message",
+        "chatRoom",
+        "roomType",
+        "city",
+        "citySlug",
+        "state",
+        "deleted",
+        "createdAt"
+      ]
+    },
+    "ChatBlock": {
+      "title": "ChatBlock",
+      "description": "Personal player block entry hiding messages from a blocked user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "blockedUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "blockedName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ownerId", "blockedUid", "blockedName", "createdAt"]
+    },
+    "ChatMute": {
+      "title": "ChatMute",
+      "description": "Server-enforced moderation mute/ban record managed exclusively by Admin Master.",
+      "type": "object",
+      "properties": {
+        "targetUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "targetName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "active": { "type": "boolean" },
+        "mutedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "mutedUntilMs": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "targetUid",
+        "targetName",
+        "reason",
+        "active",
+        "mutedByUid",
+        "mutedUntilMs",
+        "updatedAt"
+      ]
+    },
+    "ChatReport": {
+      "title": "ChatReport",
+      "description": "Player-submitted moderation report for an offensive, spam, or abusive chat message.",
+      "type": "object",
+      "properties": {
+        "reporterUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "messageId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "chatRoom": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "pattern": "^(general|state_[A-Z]{2}|city_[a-z0-9_]+_[A-Z]{2})$"
+        },
+        "reportedUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reportedName": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "messageExcerpt": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "reason": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "status": { "type": "string", "enum": ["open", "resolved", "dismissed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "reporterUid",
+        "reporterName",
+        "messageId",
+        "chatRoom",
+        "reportedUid",
+        "reportedName",
+        "messageExcerpt",
+        "reason",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "EmergencySystemConfig": {
+      "title": "EmergencySystemConfig",
+      "description": "Global emergency forces, mutual support rules, Civil Police investigation, and Helicopter Águia base configuration controlled exclusively by Admin Master.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "pmEnabled": { "type": "boolean" },
+        "gcmEnabled": { "type": "boolean" },
+        "pcEnabled": { "type": "boolean" },
+        "eagleEnabled": { "type": "boolean" },
+        "samuEnabled": { "type": "boolean" },
+        "firefightersEnabled": { "type": "boolean" },
+        "civilDefenseEnabled": { "type": "boolean" },
+        "mutualPoliceSupport": { "type": "boolean" },
+        "policeSupportEmergency": { "type": "boolean" },
+        "pcAutoInvestigation": { "type": "boolean" },
+        "eagleAdminOnly": { "type": "boolean" },
+        "eagleBaseConfigurable": { "type": "boolean" },
+        "eagleBaseName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "eagleBaseLon": { "type": ["number", "null"] },
+        "eagleBaseLat": { "type": ["number", "null"] },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled",
+        "pmEnabled",
+        "gcmEnabled",
+        "pcEnabled",
+        "eagleEnabled",
+        "samuEnabled",
+        "firefightersEnabled",
+        "civilDefenseEnabled",
+        "mutualPoliceSupport",
+        "policeSupportEmergency",
+        "pcAutoInvestigation",
+        "eagleAdminOnly",
+        "eagleBaseConfigurable",
+        "eagleBaseName",
+        "eagleBaseLon",
+        "eagleBaseLat",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "VehicleSkin": {
+      "title": "VehicleSkin",
+      "description": "Individualized official vehicle skin scoped by Brazilian state (UF), institution, vehicle type, and customization format (standard, image, or animated GIF).",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "state": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$"
+        },
+        "officialName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "organization": {
+          "type": "string",
+          "enum": [
+            "POLICIA_MILITAR",
+            "POLICIA_CIVIL",
+            "POLICIA_RODOVIARIA",
+            "POLICIA_CIENTIFICA",
+            "POLICIA_PENAL",
+            "GUARDA_MUNICIPAL",
+            "CORPO_BOMBEIROS",
+            "DEFESA_CIVIL",
+            "SAMU",
+            "OUTROS"
+          ]
+        },
+        "category": {
+          "type": "string",
+          "enum": ["SEGURANCA_PUBLICA", "EMERGENCIA_RESGATE", "AEREA", "OUTROS"]
+        },
+        "vehicleType": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "customizationType": {
+          "type": "string",
+          "enum": ["PADRAO", "IMAGEM", "GIF"]
+        },
+        "fileUrl": { "type": "string", "maxLength": 260000 },
+        "fileFormat": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "updatedByUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "state",
+        "officialName",
+        "organization",
+        "category",
+        "vehicleType",
+        "customizationType",
+        "active",
+        "createdAt",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/saves/{userId}": {
+      "schema": { "$ref": "#/entities/CloudSave" },
+      "description": "Single private cloud save document per authenticated user."
+    },
+    "/masterSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/MasterSettings" },
+      "description": "Singleton global configuration document (/masterSettings/global) controlled by Admin Master."
+    },
+    "/emergencyConfig/{configId}": {
+      "schema": { "$ref": "#/entities/EmergencySystemConfig" },
+      "description": "Singleton emergency forces & Helicopter Águia configuration (/emergencyConfig/global) controlled by Admin Master."
+    },
+    "/stateSkins/{stateCode}": {
+      "schema": { "$ref": "#/entities/StateSkin" },
+      "description": "Official state-level mandatory vehicle skins keyed by two-letter Brazilian UF."
+    },
+    "/vehicleSkins/{skinId}": {
+      "schema": { "$ref": "#/entities/VehicleSkin" },
+      "description": "Individualized vehicle skins registered by Admin Master per state, organization, and vehicle type."
+    },
+    "/adminLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminActionLog" },
+      "description": "Immutable audit trail of Admin Master actions."
+    },
+    "/chatProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/ChatProfile" },
+      "description": "Player public chat profile, registered city/state for room access enforcement, skin badge, and online presence."
+    },
+    "/chatRooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time text-only chat messages scoped to general, state_<UF>, or city_<slug>_<UF>."
+    },
+    "/chatBlocks/{userId}/blocked/{blockedUid}": {
+      "schema": { "$ref": "#/entities/ChatBlock" },
+      "description": "Private per-player block list hiding messages from blocked players."
+    },
+    "/chatMutes/{userId}": {
+      "schema": { "$ref": "#/entities/ChatMute" },
+      "description": "Server-enforced chat mutes/bans managed exclusively by Admin Master."
+    },
+    "/chatReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ChatReport" },
+      "description": "Moderation reports submitted by players and reviewed exclusively by Admin Master."
+    }
+  }
+}

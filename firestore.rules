@@ -1,0 +1,633 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStateCode(code) {
+      return code is string && code.size() == 2 && code.matches('^[A-Z]{2}$');
+    }
+
+    function isValidRoomId(roomId) {
+      return roomId is string &&
+        roomId.size() >= 1 &&
+        roomId.size() <= 100 &&
+        roomId.matches('^(general|state_[A-Z]{2}|city_[a-z0-9_]+_[A-Z]{2})$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isAdminMaster() {
+      return isVerified() && request.auth.token.email == 'wesleiwilliamemprego@gmail.com';
+    }
+
+    function hasChatProfile() {
+      return exists(/databases/$(database)/documents/chatProfiles/$(request.auth.uid));
+    }
+
+    function myChatProfile() {
+      return get(/databases/$(database)/documents/chatProfiles/$(request.auth.uid)).data;
+    }
+
+    function canAccessChatRoom(roomId) {
+      return isAdminMaster() ||
+        roomId == 'general' ||
+        (hasChatProfile() && (
+          roomId == ('state_' + myChatProfile().state) ||
+          roomId == ('city_' + myChatProfile().citySlug + '_' + myChatProfile().state)
+        ));
+    }
+
+    function isNotMuted() {
+      return !exists(/databases/$(database)/documents/chatMutes/$(request.auth.uid)) ||
+        get(/databases/$(database)/documents/chatMutes/$(request.auth.uid)).data.active == false ||
+        (get(/databases/$(database)/documents/chatMutes/$(request.auth.uid)).data.mutedUntilMs > 0 &&
+          get(/databases/$(database)/documents/chatMutes/$(request.auth.uid)).data.mutedUntilMs < request.time.toMillis());
+    }
+
+    function isValidCoordPair(pair) {
+      return pair is list &&
+        pair.size() == 2 &&
+        pair[0] is number &&
+        pair[1] is number &&
+        pair[0] >= -180 && pair[0] <= 180 &&
+        pair[1] >= -90 && pair[1] <= 90;
+    }
+
+    function isValidGameMap(g) {
+      return g is map &&
+        g.keys().hasAll(['city', 'center', 'time', 'nextCallAt', 'money', 'resolved', 'seq', 'bases', 'vehicles', 'calls', 'log']) &&
+        g.keys().hasOnly([
+          'city', 'center', 'time', 'nextCallAt', 'money', 'resolved', 'seq',
+          'places', 'floodUntil', 'nextBill', 'ledger', 'pendingFlood',
+          'investigations', 'eagleDeployments', 'eagleBasePos', 'eagleBaseName',
+          'bases', 'vehicles', 'calls', 'log'
+        ]) &&
+        g.city is string && g.city.size() >= 1 && g.city.size() <= 80 &&
+        isValidCoordPair(g.center) &&
+        g.time is number && g.time >= 0 &&
+        g.nextCallAt is number && g.nextCallAt >= 0 &&
+        g.money is number &&
+        g.resolved is number && g.resolved >= 0 &&
+        g.seq is number && g.seq >= 0 &&
+        g.bases is list && g.bases.size() <= 60 && (g.bases.size() == 0 || g.bases[0] is map) &&
+        g.vehicles is list && g.vehicles.size() <= 240 && (g.vehicles.size() == 0 || g.vehicles[0] is map) &&
+        g.calls is list && g.calls.size() <= 200 && (g.calls.size() == 0 || g.calls[0] is map) &&
+        g.log is list && g.log.size() <= 40 && (g.log.size() == 0 || (g.log[0] is string && g.log[0].size() <= 240)) &&
+        (!('places' in g) || (g.places is list && g.places.size() <= 40 && (g.places.size() == 0 || g.places[0] is map))) &&
+        (!('ledger' in g) || (g.ledger is list && g.ledger.size() <= 40 && (g.ledger.size() == 0 || g.ledger[0] is map))) &&
+        (!('investigations' in g) || (g.investigations is list && g.investigations.size() <= 80 && (g.investigations.size() == 0 || g.investigations[0] is map))) &&
+        (!('eagleDeployments' in g) || (g.eagleDeployments is list && g.eagleDeployments.size() <= 60 && (g.eagleDeployments.size() == 0 || g.eagleDeployments[0] is map))) &&
+        (!('eagleBasePos' in g) || isValidCoordPair(g.eagleBasePos)) &&
+        (!('eagleBaseName' in g) || (g.eagleBaseName is string && g.eagleBaseName.size() <= 100)) &&
+        (!('floodUntil' in g) || (g.floodUntil is number && g.floodUntil >= 0)) &&
+        (!('nextBill' in g) || (g.nextBill is number && g.nextBill >= 0)) &&
+        (!('pendingFlood' in g) || (g.pendingFlood is number && g.pendingFlood >= 0 && g.pendingFlood <= 20));
+    }
+
+    function isValidSave(data, userId) {
+      return data is map &&
+        data.keys().hasAll([
+          'ownerId', 'cityId', 'cityName', 'cityState', 'cityRegion', 'cityDescription',
+          'cityCenter', 'cityControl', 'fastResolvedCount', 'endlessMode',
+          'game', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId', 'cityId', 'cityName', 'cityState', 'cityRegion', 'cityDescription',
+          'cityCenter', 'cityControl', 'fastResolvedCount', 'endlessMode',
+          'skinId', 'skinMandatory',
+          'game', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        data.cityId is string && data.cityId.size() >= 1 && data.cityId.size() <= 80 &&
+        data.cityName is string && data.cityName.size() >= 1 && data.cityName.size() <= 80 &&
+        isValidStateCode(data.cityState) &&
+        data.cityRegion is string && data.cityRegion.size() <= 80 &&
+        data.cityDescription is string && data.cityDescription.size() <= 200 &&
+        isValidCoordPair(data.cityCenter) &&
+        data.cityControl is number && data.cityControl >= 0 && data.cityControl <= 100 &&
+        data.fastResolvedCount is number && data.fastResolvedCount >= 0 &&
+        data.endlessMode is bool &&
+        (!('skinId' in data) || (data.skinId is string && data.skinId.size() <= 64 && data.skinId.matches('^[a-zA-Z0-9_\\-]*$'))) &&
+        (!('skinMandatory' in data) || data.skinMandatory is bool) &&
+        isValidGameMap(data.game) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidMasterSettings(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'mandatorySkin', 'automaticSkinAssignment', 'playerCanChangeSkin',
+          'playerCanRemoveSkin', 'adminMasterOnly', 'requireSkinForEveryState',
+          'startingMoney', 'shiftTarget', 'updatedByUid', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'mandatorySkin', 'automaticSkinAssignment', 'playerCanChangeSkin',
+          'playerCanRemoveSkin', 'adminMasterOnly', 'requireSkinForEveryState',
+          'startingMoney', 'shiftTarget', 'updatedByUid', 'updatedAt'
+        ]) &&
+        data.mandatorySkin is bool &&
+        data.automaticSkinAssignment is bool &&
+        data.playerCanChangeSkin is bool &&
+        data.playerCanRemoveSkin is bool &&
+        data.adminMasterOnly is bool &&
+        data.requireSkinForEveryState is bool &&
+        data.startingMoney is number && data.startingMoney >= 50000 && data.startingMoney <= 10000000 &&
+        data.shiftTarget is number && data.shiftTarget >= 5 && data.shiftTarget <= 200 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidEmergencyConfig(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'enabled', 'pmEnabled', 'gcmEnabled', 'pcEnabled', 'eagleEnabled',
+          'samuEnabled', 'firefightersEnabled', 'civilDefenseEnabled',
+          'mutualPoliceSupport', 'policeSupportEmergency', 'pcAutoInvestigation',
+          'eagleAdminOnly', 'eagleBaseConfigurable', 'eagleBaseName',
+          'eagleBaseLon', 'eagleBaseLat', 'updatedByUid', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enabled', 'pmEnabled', 'gcmEnabled', 'pcEnabled', 'eagleEnabled',
+          'samuEnabled', 'firefightersEnabled', 'civilDefenseEnabled',
+          'mutualPoliceSupport', 'policeSupportEmergency', 'pcAutoInvestigation',
+          'eagleAdminOnly', 'eagleBaseConfigurable', 'eagleBaseName',
+          'eagleBaseLon', 'eagleBaseLat', 'updatedByUid', 'updatedAt'
+        ]) &&
+        data.enabled is bool &&
+        data.pmEnabled is bool &&
+        data.gcmEnabled is bool &&
+        data.pcEnabled is bool &&
+        data.eagleEnabled is bool &&
+        data.samuEnabled is bool &&
+        data.firefightersEnabled is bool &&
+        data.civilDefenseEnabled is bool &&
+        data.mutualPoliceSupport is bool &&
+        data.policeSupportEmergency is bool &&
+        data.pcAutoInvestigation is bool &&
+        data.eagleAdminOnly is bool &&
+        data.eagleBaseConfigurable is bool &&
+        data.eagleBaseName is string && data.eagleBaseName.size() >= 1 && data.eagleBaseName.size() <= 100 &&
+        (data.eagleBaseLon == null || (data.eagleBaseLon is number && data.eagleBaseLon >= -180 && data.eagleBaseLon <= 180)) &&
+        (data.eagleBaseLat == null || (data.eagleBaseLat is number && data.eagleBaseLat >= -90 && data.eagleBaseLat <= 90)) &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStateSkin(data, stateCode) {
+      return data is map &&
+        data.keys().hasAll([
+          'id', 'state', 'name', 'active', 'preset', 'imageData', 'updatedByUid', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'state', 'name', 'active', 'preset', 'imageData', 'updatedByUid', 'updatedAt'
+        ]) &&
+        data.id is string && data.id.size() >= 1 && data.id.size() <= 64 && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidStateCode(data.state) &&
+        data.state == stateCode &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.active is bool &&
+        data.preset is string && data.preset.size() <= 40 &&
+        data.imageData is string && data.imageData.size() <= 260000 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVehicleSkin(data, skinId) {
+      return data is map &&
+        data.keys().hasAll([
+          'id', 'state', 'officialName', 'organization', 'category',
+          'vehicleType', 'customizationType', 'active', 'createdAt',
+          'updatedByUid', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'state', 'officialName', 'organization', 'category',
+          'vehicleType', 'customizationType', 'fileUrl', 'fileFormat',
+          'active', 'createdAt', 'updatedByUid', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == skinId &&
+        isValidStateCode(data.state) &&
+        data.officialName is string && data.officialName.size() >= 1 && data.officialName.size() <= 100 &&
+        data.organization in [
+          'POLICIA_MILITAR', 'POLICIA_CIVIL', 'POLICIA_RODOVIARIA',
+          'POLICIA_CIENTIFICA', 'POLICIA_PENAL', 'GUARDA_MUNICIPAL',
+          'CORPO_BOMBEIROS', 'DEFESA_CIVIL', 'SAMU', 'OUTROS'
+        ] &&
+        data.category in ['SEGURANCA_PUBLICA', 'EMERGENCIA_RESGATE', 'AEREA', 'OUTROS'] &&
+        data.vehicleType is string && data.vehicleType.size() >= 1 && data.vehicleType.size() <= 80 &&
+        data.customizationType in ['PADRAO', 'IMAGEM', 'GIF'] &&
+        (!('fileUrl' in data) || (data.fileUrl is string && data.fileUrl.size() <= 260000)) &&
+        (!('fileFormat' in data) || (data.fileFormat is string && data.fileFormat.size() <= 40)) &&
+        data.active is bool &&
+        data.createdAt is string && data.createdAt.size() >= 1 && data.createdAt.size() <= 40 &&
+        isValidId(data.updatedByUid) &&
+        data.updatedByUid == request.auth.uid &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAdminLog(data) {
+      return data is map &&
+        data.keys().hasAll(['adminUid', 'adminEmail', 'action', 'detail', 'timestamp']) &&
+        data.keys().hasOnly(['adminUid', 'adminEmail', 'action', 'detail', 'timestamp']) &&
+        isValidId(data.adminUid) &&
+        data.adminUid == request.auth.uid &&
+        data.adminEmail is string && data.adminEmail.size() >= 5 && data.adminEmail.size() <= 120 &&
+        data.adminEmail == request.auth.token.email &&
+        data.action is string && data.action.size() >= 1 && data.action.size() <= 80 && data.action.matches('^[A-Z0-9_]+$') &&
+        data.detail is string && data.detail.size() <= 200 &&
+        data.timestamp is timestamp;
+    }
+
+    function isValidChatProfile(data, userId) {
+      return data is map &&
+        data.keys().hasAll([
+          'uid', 'displayName', 'city', 'citySlug', 'state',
+          'skinName', 'skinColor', 'skinId', 'online', 'lastSeenAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'uid', 'displayName', 'city', 'citySlug', 'state',
+          'skinName', 'skinColor', 'skinId', 'online', 'lastSeenAt', 'updatedAt'
+        ]) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == userId &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+        data.citySlug is string && data.citySlug.size() >= 1 && data.citySlug.size() <= 64 && data.citySlug.matches('^[a-z0-9_]+$') &&
+        isValidStateCode(data.state) &&
+        data.skinName is string && data.skinName.size() <= 60 &&
+        data.skinColor is string && data.skinColor.size() == 7 && data.skinColor.matches('^#[0-9a-fA-F]{6}$') &&
+        data.skinId is string && data.skinId.size() <= 64 && data.skinId.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.online is bool &&
+        data.lastSeenAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatMessage(data, roomId) {
+      return data is map &&
+        data.keys().hasAll([
+          'playerId', 'playerName', 'playerSkinName', 'playerSkinColor', 'playerSkinId',
+          'message', 'chatRoom', 'roomType', 'city', 'citySlug', 'state', 'deleted', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'playerId', 'playerName', 'playerSkinName', 'playerSkinColor', 'playerSkinId',
+          'message', 'chatRoom', 'roomType', 'city', 'citySlug', 'state', 'deleted', 'createdAt'
+        ]) &&
+        isValidId(data.playerId) &&
+        data.playerName is string && data.playerName.size() >= 1 && data.playerName.size() <= 60 &&
+        data.playerSkinName is string && data.playerSkinName.size() <= 60 &&
+        data.playerSkinColor is string && data.playerSkinColor.size() == 7 && data.playerSkinColor.matches('^#[0-9a-fA-F]{6}$') &&
+        data.playerSkinId is string && data.playerSkinId.size() <= 64 && data.playerSkinId.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.message is string && data.message.size() >= 1 && data.message.size() <= 500 &&
+        isValidRoomId(data.chatRoom) &&
+        data.chatRoom == roomId &&
+        data.roomType in ['city', 'state', 'general'] &&
+        ((data.roomType == 'general' && roomId == 'general') ||
+          (data.roomType == 'state' && roomId == ('state_' + data.state)) ||
+          (data.roomType == 'city' && roomId == ('city_' + data.citySlug + '_' + data.state))) &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+        data.citySlug is string && data.citySlug.size() >= 1 && data.citySlug.size() <= 64 && data.citySlug.matches('^[a-z0-9_]+$') &&
+        isValidStateCode(data.state) &&
+        data.deleted is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChatBlock(data, userId, blockedUid) {
+      return data is map &&
+        data.keys().hasAll(['ownerId', 'blockedUid', 'blockedName', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'blockedUid', 'blockedName', 'createdAt']) &&
+        isValidId(data.ownerId) &&
+        data.ownerId == request.auth.uid &&
+        data.ownerId == userId &&
+        isValidId(data.blockedUid) &&
+        data.blockedUid == blockedUid &&
+        data.blockedUid != request.auth.uid &&
+        data.blockedName is string && data.blockedName.size() >= 1 && data.blockedName.size() <= 60 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidChatMute(data, userId) {
+      return data is map &&
+        data.keys().hasAll(['targetUid', 'targetName', 'reason', 'active', 'mutedByUid', 'mutedUntilMs', 'updatedAt']) &&
+        data.keys().hasOnly(['targetUid', 'targetName', 'reason', 'active', 'mutedByUid', 'mutedUntilMs', 'updatedAt']) &&
+        isValidId(data.targetUid) &&
+        data.targetUid == userId &&
+        data.targetName is string && data.targetName.size() >= 1 && data.targetName.size() <= 60 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200 &&
+        data.active is bool &&
+        isValidId(data.mutedByUid) &&
+        data.mutedByUid == request.auth.uid &&
+        data.mutedUntilMs is number && data.mutedUntilMs >= 0 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidChatReport(data) {
+      return data is map &&
+        data.keys().hasAll([
+          'reporterUid', 'reporterName', 'messageId', 'chatRoom',
+          'reportedUid', 'reportedName', 'messageExcerpt', 'reason',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'reporterUid', 'reporterName', 'messageId', 'chatRoom',
+          'reportedUid', 'reportedName', 'messageExcerpt', 'reason',
+          'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.reporterUid) &&
+        data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 60 &&
+        isValidId(data.messageId) &&
+        isValidRoomId(data.chatRoom) &&
+        isValidId(data.reportedUid) &&
+        data.reportedName is string && data.reportedName.size() >= 1 && data.reportedName.size() <= 60 &&
+        data.messageExcerpt is string && data.messageExcerpt.size() >= 1 && data.messageExcerpt.size() <= 500 &&
+        data.reason is string && data.reason.size() >= 1 && data.reason.size() <= 200 &&
+        data.status in ['open', 'resolved', 'dismissed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    match /saves/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidSave(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidSave(incoming(), userId) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'cityId', 'cityName', 'cityState', 'cityRegion', 'cityDescription',
+          'cityCenter', 'cityControl', 'fastResolvedCount', 'endlessMode',
+          'skinId', 'skinMandatory',
+          'game', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+    }
+
+    match /masterSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'global';
+      allow list: if false;
+
+      allow create: if isAdminMaster() &&
+        isValidId(settingId) &&
+        settingId == 'global' &&
+        isValidMasterSettings(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdminMaster() &&
+        isValidId(settingId) &&
+        settingId == 'global' &&
+        isValidMasterSettings(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'mandatorySkin', 'automaticSkinAssignment', 'playerCanChangeSkin',
+          'playerCanRemoveSkin', 'adminMasterOnly', 'requireSkinForEveryState',
+          'startingMoney', 'shiftTarget', 'updatedByUid', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /emergencyConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'global';
+      allow list: if false;
+
+      allow create: if isAdminMaster() &&
+        isValidId(configId) &&
+        configId == 'global' &&
+        isValidEmergencyConfig(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdminMaster() &&
+        isValidId(configId) &&
+        configId == 'global' &&
+        isValidEmergencyConfig(incoming()) &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'pmEnabled', 'gcmEnabled', 'pcEnabled', 'eagleEnabled',
+          'samuEnabled', 'firefightersEnabled', 'civilDefenseEnabled',
+          'mutualPoliceSupport', 'policeSupportEmergency', 'pcAutoInvestigation',
+          'eagleAdminOnly', 'eagleBaseConfigurable', 'eagleBaseName',
+          'eagleBaseLon', 'eagleBaseLat', 'updatedByUid', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    match /stateSkins/{stateCode} {
+      allow get: if isValidStateCode(stateCode);
+      allow list: if isAdminMaster();
+
+      allow create: if isAdminMaster() &&
+        isValidStateCode(stateCode) &&
+        isValidStateSkin(incoming(), stateCode) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdminMaster() &&
+        isValidStateCode(stateCode) &&
+        isValidStateSkin(incoming(), stateCode) &&
+        incoming().state == existing().state &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'id', 'name', 'active', 'preset', 'imageData', 'updatedByUid', 'updatedAt'
+        ]);
+
+      allow delete: if isAdminMaster() && isValidStateCode(stateCode);
+    }
+
+    match /vehicleSkins/{skinId} {
+      allow get: if isValidId(skinId);
+      allow list: if resource.data.active == true || isAdminMaster();
+
+      allow create: if isAdminMaster() &&
+        isValidId(skinId) &&
+        isValidVehicleSkin(incoming(), skinId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdminMaster() &&
+        isValidId(skinId) &&
+        isValidVehicleSkin(incoming(), skinId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'state', 'officialName', 'organization', 'category', 'vehicleType',
+          'customizationType', 'fileUrl', 'fileFormat', 'active',
+          'updatedByUid', 'updatedAt'
+        ]);
+
+      allow delete: if isAdminMaster() && isValidId(skinId);
+    }
+
+    match /adminLogs/{logId} {
+      allow get: if isAdminMaster() && isValidId(logId);
+      allow list: if isAdminMaster();
+
+      allow create: if isAdminMaster() &&
+        isValidId(logId) &&
+        isValidAdminLog(incoming()) &&
+        incoming().timestamp == request.time;
+
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    match /chatProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && (resource.data.online == true || isAdminMaster());
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidChatProfile(incoming(), userId) &&
+        incoming().lastSeenAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidChatProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().lastSeenAt == request.time &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName', 'city', 'citySlug', 'state',
+          'skinName', 'skinColor', 'skinId', 'online', 'lastSeenAt', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified() && isValidId(userId) && (isOwner(userId) || isAdminMaster());
+    }
+
+    match /chatRooms/{roomId}/messages/{messageId} {
+      allow get: if isSignedIn() && isValidRoomId(roomId) && isValidId(messageId) && canAccessChatRoom(roomId);
+      allow list: if isSignedIn() && isValidRoomId(roomId) && canAccessChatRoom(roomId);
+
+      allow create: if isVerified() &&
+        isValidRoomId(roomId) &&
+        isValidId(messageId) &&
+        isValidChatMessage(incoming(), roomId) &&
+        incoming().playerId == request.auth.uid &&
+        incoming().deleted == false &&
+        incoming().createdAt == request.time &&
+        canAccessChatRoom(roomId) &&
+        isNotMuted();
+
+      allow update: if isAdminMaster() &&
+        isValidRoomId(roomId) &&
+        isValidId(messageId) &&
+        isValidChatMessage(incoming(), roomId) &&
+        incoming().playerId == existing().playerId &&
+        incoming().chatRoom == existing().chatRoom &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['deleted', 'message']);
+
+      allow delete: if isAdminMaster() && isValidRoomId(roomId) && isValidId(messageId);
+    }
+
+    match /chatBlocks/{userId}/blocked/{blockedUid} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(blockedUid) && isOwner(userId);
+      allow list: if isSignedIn() && isValidId(userId) && isOwner(userId);
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isValidId(blockedUid) &&
+        isOwner(userId) &&
+        isValidChatBlock(incoming(), userId, blockedUid) &&
+        incoming().createdAt == request.time;
+
+      allow update: if false;
+      allow delete: if isVerified() && isValidId(userId) && isValidId(blockedUid) && isOwner(userId);
+    }
+
+    match /chatMutes/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (isOwner(userId) || isAdminMaster());
+      allow list: if isAdminMaster();
+
+      allow create: if isAdminMaster() &&
+        isValidId(userId) &&
+        isValidChatMute(incoming(), userId) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdminMaster() &&
+        isValidId(userId) &&
+        isValidChatMute(incoming(), userId) &&
+        incoming().targetUid == existing().targetUid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'targetName', 'reason', 'active', 'mutedByUid', 'mutedUntilMs', 'updatedAt'
+        ]);
+
+      allow delete: if isAdminMaster() && isValidId(userId);
+    }
+
+    match /chatReports/{reportId} {
+      allow get: if isSignedIn() && isValidId(reportId) && (resource.data.reporterUid == request.auth.uid || isAdminMaster());
+      allow list: if isAdminMaster();
+
+      allow create: if isVerified() &&
+        isValidId(reportId) &&
+        isValidChatReport(incoming()) &&
+        incoming().reporterUid == request.auth.uid &&
+        incoming().status == 'open' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        canAccessChatRoom(incoming().chatRoom) &&
+        exists(/databases/$(database)/documents/chatRooms/$(incoming().chatRoom)/messages/$(incoming().messageId));
+
+      allow update: if isAdminMaster() &&
+        isValidId(reportId) &&
+        isValidChatReport(incoming()) &&
+        incoming().reporterUid == existing().reporterUid &&
+        incoming().messageId == existing().messageId &&
+        incoming().chatRoom == existing().chatRoom &&
+        incoming().reportedUid == existing().reportedUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isAdminMaster() && isValidId(reportId);
+    }
+  }
+}
