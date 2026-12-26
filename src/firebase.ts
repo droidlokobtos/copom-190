@@ -3,6 +3,7 @@ import { GoogleAuthProvider, User, getAuth } from 'firebase/auth';
 import {
   Timestamp,
   Unsubscribe,
+  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -58,7 +59,7 @@ import {
   resolveSkinCategory,
 } from './game/vehicleSkins';
 
-const app = initializeApp(firebaseConfig);
+export const app = initializeApp(firebaseConfig);
 
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
@@ -265,8 +266,11 @@ function sanitizeGameForCloud(g: Game): Game {
 
   const log = g.log.slice(0, 40).map(line => String(line).slice(0, 240));
 
+  const cleanUf = g.uf ? g.uf.replace(/[^a-zA-Z]/g, '').slice(0, 4).toLowerCase() : undefined;
+
   return stripUndefined({
     city: g.city.slice(0, 80) || 'Brasil',
+    uf: cleanUf,
     center: [Number(g.center[0]), Number(g.center[1])] as [number, number],
     time: Math.max(0, Number(g.time)),
     nextCallAt: Math.max(0, Number(g.nextCallAt)),
@@ -1614,6 +1618,423 @@ export async function deleteVehicleSkin(user: User | null, skinId: string): Prom
   }
   await logAdminAction(user, 'DELETE_VEHICLE_SKIN', `Skin individualizada removida: ${safeId}`);
 }
+
+/* ==========================================
+   MODO ONLINE COOPERATIVO (SALAS MULTIPLAYER)
+   ========================================== */
+
+export type OnlineRole = 'OPERADOR' | 'PM' | 'GM' | 'PC' | 'BOMBEIROS' | 'SAMU' | 'DC';
+
+export interface OnlinePlayerRecord {
+  uid: string;
+  roomCode: string;
+  name: string;
+  role: OnlineRole;
+  go: string;
+}
+
+export interface OnlineRoomRecord {
+  roomCode: string;
+  hostUid: string;
+  hostName: string;
+  city: string;
+  uf: string;
+  center: [number, number];
+  game: Game;
+  orders: Record<string, string>;
+  status: 'active' | 'closed';
+}
+
+export function sanitizeOnlineRoomCode(raw: string): string {
+  return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+}
+
+function sanitizeOrdersMap(orders: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(orders)) {
+    if (count >= 60) break;
+    const key = String(k).trim().slice(0, 80);
+    const val = String(v).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+    if (key && val) {
+      out[key] = val;
+      count++;
+    }
+  }
+  return out;
+}
+
+export async function createOnlineRoom(
+  user: User,
+  params: {
+    roomCode: string;
+    hostName: string;
+    city: string;
+    uf: string;
+    center: [number, number];
+    game: Game;
+  }
+): Promise<{ room: OnlineRoomRecord; player: OnlinePlayerRecord }> {
+  const code = sanitizeOnlineRoomCode(params.roomCode);
+  if (code.length < 4) {
+    throw new Error('Código da sala inválido.');
+  }
+  const cleanHostName = params.hostName.trim().slice(0, 60) || 'Operador';
+  const cleanCity = params.city.trim().slice(0, 80) || 'Brasil';
+  const cleanUf = sanitizeStateCode(params.uf);
+  const cleanCenter: [number, number] = [Number(params.center[0]), Number(params.center[1])];
+  const cleanGame = sanitizeGameForCloud(params.game);
+
+  const roomPath = `rooms/${code}`;
+  const roomRef = doc(db, 'rooms', code);
+  try {
+    await setDoc(roomRef, {
+      roomCode: code,
+      hostUid: user.uid,
+      hostName: cleanHostName,
+      city: cleanCity,
+      uf: cleanUf,
+      center: cleanCenter,
+      game: cleanGame,
+      orders: {},
+      status: 'active',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, roomPath);
+  }
+
+  const playerPath = `rooms/${code}/players/${user.uid}`;
+  const playerRef = doc(db, 'rooms', code, 'players', user.uid);
+  try {
+    await setDoc(playerRef, {
+      uid: user.uid,
+      roomCode: code,
+      name: cleanHostName,
+      role: 'OPERADOR',
+      go: '',
+      joinedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, playerPath);
+  }
+
+  return {
+    room: {
+      roomCode: code,
+      hostUid: user.uid,
+      hostName: cleanHostName,
+      city: cleanCity,
+      uf: cleanUf,
+      center: cleanCenter,
+      game: cleanGame,
+      orders: {},
+      status: 'active',
+    },
+    player: {
+      uid: user.uid,
+      roomCode: code,
+      name: cleanHostName,
+      role: 'OPERADOR',
+      go: '',
+    },
+  };
+}
+
+export async function joinOnlineRoom(
+  user: User,
+  params: {
+    roomCode: string;
+    name: string;
+    role: Exclude<OnlineRole, 'OPERADOR'>;
+  }
+): Promise<{ room: OnlineRoomRecord; player: OnlinePlayerRecord }> {
+  const code = sanitizeOnlineRoomCode(params.roomCode);
+  if (code.length < 4) {
+    throw new Error('Informe um código de sala válido.');
+  }
+  const cleanName = params.name.trim().slice(0, 60) || 'Viatura';
+  const roomPath = `rooms/${code}`;
+  const roomRef = doc(db, 'rooms', code);
+
+  let snap;
+  try {
+    snap = await getDoc(roomRef);
+  } catch (error) {
+    handleFirestoreError(error, OperationType.GET, roomPath);
+  }
+  if (!snap.exists()) {
+    throw new Error('Sala não encontrada. Verifique o código informado.');
+  }
+  const data = snap.data() as OnlineRoomRecord;
+  if (data.status === 'closed') {
+    throw new Error('Esta sala já foi encerrada pelo Operador.');
+  }
+
+  const resolvedRole: OnlineRole = data.hostUid === user.uid ? 'OPERADOR' : params.role;
+  const playerPath = `rooms/${code}/players/${user.uid}`;
+  const playerRef = doc(db, 'rooms', code, 'players', user.uid);
+
+  let existingPlayer = false;
+  try {
+    const pSnap = await getDoc(playerRef);
+    existingPlayer = pSnap.exists();
+  } catch {
+    existingPlayer = false;
+  }
+
+  try {
+    if (existingPlayer) {
+      await updateDoc(playerRef, {
+        name: cleanName,
+        go: '',
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await setDoc(playerRef, {
+        uid: user.uid,
+        roomCode: code,
+        name: cleanName,
+        role: resolvedRole,
+        go: '',
+        joinedAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    }
+  } catch (error) {
+    handleFirestoreError(
+      error,
+      existingPlayer ? OperationType.UPDATE : OperationType.CREATE,
+      playerPath
+    );
+  }
+
+  return {
+    room: {
+      roomCode: code,
+      hostUid: data.hostUid,
+      hostName: data.hostName,
+      city: data.city,
+      uf: data.uf || 'BR',
+      center: data.center,
+      game: data.game,
+      orders: data.orders ?? {},
+      status: data.status,
+    },
+    player: {
+      uid: user.uid,
+      roomCode: code,
+      name: cleanName,
+      role: resolvedRole,
+      go: '',
+    },
+  };
+}
+
+export async function updateOnlineRoomState(
+  roomCode: string,
+  game: Game,
+  orders: Record<string, string>
+): Promise<void> {
+  const code = sanitizeOnlineRoomCode(roomCode);
+  if (code.length < 4) return;
+  const path = `rooms/${code}`;
+  try {
+    await updateDoc(doc(db, 'rooms', code), {
+      game: sanitizeGameForCloud(game),
+      orders: sanitizeOrdersMap(orders),
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function closeOnlineRoom(roomCode: string): Promise<void> {
+  const code = sanitizeOnlineRoomCode(roomCode);
+  if (code.length < 4) return;
+  try {
+    await updateDoc(doc(db, 'rooms', code), {
+      status: 'closed',
+      updatedAt: serverTimestamp(),
+    });
+  } catch {
+    // Ignore cleanup failure when exiting
+  }
+}
+
+export async function confirmOnlineMission(
+  roomCode: string,
+  uid: string,
+  callId: string
+): Promise<void> {
+  const code = sanitizeOnlineRoomCode(roomCode);
+  if (code.length < 4) return;
+  const cleanCallId = callId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
+  const path = `rooms/${code}/players/${uid}`;
+  try {
+    await updateDoc(doc(db, 'rooms', code, 'players', uid), {
+      go: cleanCallId,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function leaveOnlineRoom(roomCode: string, uid: string): Promise<void> {
+  const code = sanitizeOnlineRoomCode(roomCode);
+  if (code.length < 4) return;
+  try {
+    await deleteDoc(doc(db, 'rooms', code, 'players', uid));
+  } catch {
+    // Ignore cleanup errors on exit
+  }
+}
+
+export function subscribeOnlineRoom(
+  roomCode: string,
+  onData: (room: OnlineRoomRecord | null) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const code = sanitizeOnlineRoomCode(roomCode);
+  return onSnapshot(
+    doc(db, 'rooms', code),
+    snap => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const d = snap.data() as OnlineRoomRecord;
+      onData({
+        roomCode: d.roomCode || code,
+        hostUid: d.hostUid,
+        hostName: d.hostName,
+        city: d.city,
+        uf: d.uf || 'BR',
+        center: d.center,
+        game: d.game,
+        orders: d.orders ?? {},
+        status: d.status || 'active',
+      });
+    },
+    err => {
+      console.error('Online room subscription error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export function subscribeOnlineRoomPlayers(
+  roomCode: string,
+  onData: (players: OnlinePlayerRecord[]) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const code = sanitizeOnlineRoomCode(roomCode);
+  const q = query(collection(db, 'rooms', code, 'players'), where('roomCode', '==', code));
+  return onSnapshot(
+    q,
+    snap => {
+      const list = snap.docs.map(d => {
+        const p = d.data() as OnlinePlayerRecord;
+        return {
+          uid: p.uid || d.id,
+          roomCode: p.roomCode || code,
+          name: p.name || 'Jogador',
+          role: p.role,
+          go: p.go || '',
+        };
+      });
+      onData(list);
+    },
+    err => {
+      console.error('Online players subscription error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+export interface OnlineRadioMessageRecord {
+  id: string;
+  uid: string;
+  roomCode: string;
+  name: string;
+  audio: string;
+}
+
+export async function sendOnlineRadioMessage(
+  roomCode: string,
+  name: string,
+  audioDataUrl: string
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error('Faça login para transmitir no rádio.');
+  }
+  const code = sanitizeOnlineRoomCode(roomCode);
+  if (code.length < 4) {
+    throw new Error('Código de sala inválido.');
+  }
+  if (!audioDataUrl.startsWith('data:audio/') || audioDataUrl.length > 900000) {
+    throw new Error('Mensagem de áudio inválida ou longa demais.');
+  }
+  const cleanName = name.trim().slice(0, 60) || 'Operador';
+  const path = `rooms/${code}/radio`;
+  try {
+    await addDoc(collection(db, 'rooms', code, 'radio'), {
+      uid: user.uid,
+      roomCode: code,
+      name: cleanName,
+      audio: audioDataUrl,
+      at: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export function subscribeOnlineRadio(
+  roomCode: string,
+  onNewMessage: (msg: OnlineRadioMessageRecord) => void,
+  onError?: (err: Error) => void
+): Unsubscribe {
+  const code = sanitizeOnlineRoomCode(roomCode);
+  const q = query(collection(db, 'rooms', code, 'radio'), orderBy('at', 'desc'), limit(1));
+  let firstSnapshot = true;
+  return onSnapshot(
+    q,
+    snap => {
+      if (!firstSnapshot) {
+        for (const change of snap.docChanges()) {
+          if (change.type !== 'added') continue;
+          const d = change.doc.data() as {
+            uid?: string;
+            roomCode?: string;
+            name?: string;
+            audio?: string;
+          };
+          if (!d.audio || !d.uid || d.uid === auth.currentUser?.uid) continue;
+          onNewMessage({
+            id: change.doc.id,
+            uid: d.uid,
+            roomCode: d.roomCode || code,
+            name: d.name || 'Equipe',
+            audio: d.audio,
+          });
+        }
+      }
+      firstSnapshot = false;
+    },
+    err => {
+      console.error('Online radio subscription error:', err);
+      onError?.(err);
+    }
+  );
+}
+
+
 
 
 

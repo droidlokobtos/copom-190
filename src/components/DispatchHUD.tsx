@@ -267,6 +267,7 @@ export const DispatchHUD: React.FC<DispatchHUDProps> = ({
   const [statsOpen, setStatsOpen] = useState(false);
   const [cloudOpen, setCloudOpen] = useState(false);
   const [skinVehicleId, setSkinVehicleId] = useState<string | null>(null);
+  const [wideMap, setWideMap] = useState(false);
 
   const handleSkinFileChange = (vehicleId: string, file: File | undefined) => {
     if (!file) return;
@@ -414,6 +415,18 @@ export const DispatchHUD: React.FC<DispatchHUDProps> = ({
               Simular enchente
             </button>
           )}
+          <button
+            type="button"
+            onClick={() => setWideMap(w => !w)}
+            title={wideMap ? 'Mostrar painéis laterais' : 'Ampliar área do mapa'}
+            className={`hidden md:inline-flex items-center gap-1 px-2 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer whitespace-nowrap ${
+              wideMap
+                ? 'bg-sky-500/20 border-sky-400/50 text-sky-200'
+                : 'bg-[#111b2c] hover:bg-[#18263d] border-white/10 text-slate-300'
+            }`}
+          >
+            {wideMap ? 'Mostrar painéis' : 'Ampliar mapa'}
+          </button>
         </div>
 
         {/* Right: Metrics & System Actions */}
@@ -635,7 +648,7 @@ export const DispatchHUD: React.FC<DispatchHUDProps> = ({
       <div className="relative flex-1 min-h-0 flex justify-between p-3 gap-3">
         {/* Left Dispatch Drawer */}
         <div className="pointer-events-auto flex items-start gap-2 h-full min-h-0">
-          {drawerOpen && (
+          {drawerOpen && !wideMap && (
             <aside className="w-[292px] sm:w-[332px] max-w-[calc(100vw-60px)] max-h-full flex flex-col bg-[#0e1a2e]/95 border border-white/10 rounded-lg overflow-hidden shadow-xl">
               {/* Progressive 6-Step Operational Tutorial */}
               <Tutorial
@@ -1062,7 +1075,13 @@ export const DispatchHUD: React.FC<DispatchHUDProps> = ({
                                   {fleet.map(v => {
                                     const fuelPct = Math.round(v.fuel ?? 100);
                                     const kmVal = v.km ?? 0;
-                                    const skin = resolveVehicleSkin(v, skinLibrary, vehicleSkins);
+                                    const skin = resolveVehicleSkin(
+                                      v,
+                                      skinLibrary,
+                                      vehicleSkins,
+                                      game.vehicles,
+                                      cityState
+                                    );
                                     const vType = v.vehicleType ?? getDefaultVehicleType(v.agency);
                                     const compatibleIndivSkins = filterVehicleSkins(
                                       vehicleSkins,
@@ -2288,6 +2307,7 @@ export const DispatchHUD: React.FC<DispatchHUDProps> = ({
         </div>
 
         {/* Bottom-Right Collapsible Radio Log */}
+        {!wideMap && (
         <div className="pointer-events-auto w-full md:w-[320px] md:max-w-[42vw] bg-[#081326]/95 border border-white/10 rounded-lg overflow-hidden shrink-0">
           <button
             type="button"
@@ -2314,6 +2334,7 @@ export const DispatchHUD: React.FC<DispatchHUDProps> = ({
             ))}
           </div>
         </div>
+        )}
       </div>
 
       {/* Financial Ledger Popover (Non-blocking) */}

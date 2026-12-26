@@ -27,6 +27,7 @@ interface MapLibreViewProps {
   previewRoute: Pos[] | null;
   skinLibrary: Skin[];
   vehicleSkins?: VehicleSkin[];
+  cityState?: string;
   tilt: boolean;
   isPaused: boolean;
   onMapClickEmpty: (pos: Pos, street: string) => void;
@@ -437,10 +438,11 @@ export const MapLibreView = React.forwardRef<TacticalMapHandle, MapLibreViewProp
           }
 
           // 3. Vehicles (with native DOM <img> animated GIF / PNG / WebP skins!)
+          const activeUf = propsRef.current.cityState || g.uf || '';
           for (const v of g.vehicles) {
             const key = `car:${v.id}`;
             activeIds.add(key);
-            const resolved = resolveVehicleSkin(v, skinsLib, indivSkins);
+            const resolved = resolveVehicleSkin(v, skinsLib, indivSkins, g.vehicles, activeUf);
             const src = resolved.imageUrl ?? '';
             const isEagle = v.agency === 'AGUIA';
             const isActive =
@@ -483,6 +485,12 @@ export const MapLibreView = React.forwardRef<TacticalMapHandle, MapLibreViewProp
                 const img = document.createElement('img');
                 img.src = src;
                 img.alt = v.id;
+                img.referrerPolicy = 'no-referrer';
+                img.onerror = () => {
+                  d.textContent = isEagle ? `✈${v.id}` : v.id;
+                  d.classList.remove('skin');
+                  d.style.background = resolved.body;
+                };
                 d.replaceChildren(img);
               } else {
                 d.textContent = isEagle ? `✈${v.id}` : v.id;

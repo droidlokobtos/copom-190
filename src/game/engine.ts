@@ -74,6 +74,7 @@ export type Call = {
 export type LedgerEntry = { text: string; value: number };
 export type Game = {
   city: string;
+  uf?: string;
   center: Pos;
   time: number;
   nextCallAt: number;
@@ -108,7 +109,7 @@ export const AGENCIES: Record<
     base: 45000,
     car: 20000,
   },
-  PC: { name: 'Polícia Civil', short: 'PC', phone: '197', color: '#6366f1', base: 70000, car: 28000 },
+  PC: { name: 'Polícia Civil', short: 'PC', phone: '197', color: '#475569', base: 60000, car: 25000 },
   AGUIA: {
     name: 'Helicóptero Águia',
     short: 'ÁGUIA',
@@ -162,22 +163,52 @@ export const VEHICLE_SKINS: VehicleSkinPreset[] = [
   { id: 'alta_vis', name: 'Alta Visibilidade', body: '#ea580c', stripe: '#1e3a8a' },
 ];
 
+// Estados com viatura própria da PM; os demais usam a genérica
+export const PM_STATES = ['sp', 'rj', 'mg'];
+
+export function defaultSkin(agency: Agency, uf = ''): string {
+  const normalizedUf = uf.trim().toLowerCase();
+  if (agency === 'PM') {
+    const name = PM_STATES.includes(normalizedUf) ? `pm_${normalizedUf}` : 'pm';
+    return `/skins/${name}.webp`;
+  }
+  const map: Record<Exclude<Agency, 'PM'>, string> = {
+    BOMBEIROS: 'bombeiros',
+    SAMU: 'samu',
+    GM: 'guarda_municipal',
+    DC: 'defesa_civil',
+    PC: 'policia_civil',
+    AGUIA: 'aguia',
+  };
+  return `/skins/${map[agency]}.webp`;
+}
+
 export function resolveVehicleSkin(
   v: Vehicle,
   library?: { id: string; name: string; data: string }[],
-  vehicleSkins?: VehicleSkin[]
+  vehicleSkins?: VehicleSkin[],
+  allVehicles?: Vehicle[],
+  uf = ''
 ): {
   body: string;
   stripe?: string;
   imageUrl?: string;
   name: string;
 } {
-  if (!v.skin) {
-    return { body: AGENCIES[v.agency].color, name: 'Padrão' };
+  const normalizedUf = uf.trim().toLowerCase();
+  const defaultLabel =
+    v.agency === 'PM' && PM_STATES.includes(normalizedUf)
+      ? `Padrão PM-${normalizedUf.toUpperCase()}`
+      : `Padrão ${AGENCIES[v.agency].short}`;
+  const fallbackImage = defaultSkin(v.agency, normalizedUf);
+
+  const chosen = v.skin ?? allVehicles?.find(x => x.agency === v.agency && x.skin)?.skin;
+  if (!chosen) {
+    return { body: AGENCIES[v.agency].color, imageUrl: fallbackImage, name: defaultLabel };
   }
-  const tokenId = parseVehicleSkinToken(v.skin);
+  const tokenId = parseVehicleSkinToken(chosen);
   if (vehicleSkins && vehicleSkins.length > 0) {
-    const targetId = tokenId ?? v.skin;
+    const targetId = tokenId ?? chosen;
     const indiv = vehicleSkins.find(s => s.id === targetId);
     if (indiv) {
       if (indiv.customizationType !== 'PADRAO' && indiv.fileUrl) {
@@ -187,24 +218,28 @@ export function resolveVehicleSkin(
           name: indiv.officialName,
         };
       }
-      return { body: AGENCIES[v.agency].color, name: indiv.officialName };
+      return {
+        body: AGENCIES[v.agency].color,
+        imageUrl: fallbackImage,
+        name: indiv.officialName,
+      };
     }
   }
-  const libMatch = library?.find(k => k.id === v.skin);
+  const libMatch = library?.find(k => k.id === chosen);
   if (libMatch) {
     return { body: AGENCIES[v.agency].color, imageUrl: libMatch.data, name: libMatch.name };
   }
-  const preset = VEHICLE_SKINS.find(s => s.id === v.skin);
+  const preset = VEHICLE_SKINS.find(s => s.id === chosen);
   if (preset) {
     return { body: preset.body, stripe: preset.stripe, name: preset.name };
   }
-  if (/^(data:image\/|https?:\/\/|\/)/i.test(v.skin)) {
-    return { body: AGENCIES[v.agency].color, imageUrl: v.skin, name: 'Imagem personalizada' };
+  if (/^(data:image\/|https?:\/\/|\/)/i.test(chosen)) {
+    return { body: AGENCIES[v.agency].color, imageUrl: chosen, name: 'Imagem personalizada' };
   }
-  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(v.skin)) {
-    return { body: v.skin, stripe: '#f8fafc', name: 'Personalizada' };
+  if (/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(chosen)) {
+    return { body: chosen, stripe: '#f8fafc', name: 'Personalizada' };
   }
-  return { body: AGENCIES[v.agency].color, name: 'Padrão' };
+  return { body: AGENCIES[v.agency].color, imageUrl: fallbackImage, name: defaultLabel };
 }
 
 export const unlocked = (_g: Game): Agency[] => [
@@ -224,6 +259,7 @@ const TYPES: [string, Agency[], Call['priority']][] = [
   ['Roubo em andamento', ['PM'], 'Crítica'],
   ['Dano ao patrimônio público', ['GM'], 'Média'],
   ['Apoio ostensivo conjunto em praça', ['GM', 'PM'], 'Média'],
+  ['Registro de crime para investigação', ['PC'], 'Média'],
   ['Estelionato e fraude bancária', ['PC'], 'Alta'],
   ['Investigação de receptação', ['PC', 'PM'], 'Alta'],
   ['Risco estrutural em residência', ['DC'], 'Alta'],
@@ -233,8 +269,9 @@ const TYPES: [string, Agency[], Call['priority']][] = [
   ['Acidente com vítima presa', ['SAMU', 'BOMBEIROS', 'PM'], 'Crítica'],
 ];
 
-export const newGame = (city: string, center: Pos, places?: Place[]): Game => ({
+export const newGame = (city: string, center: Pos, places?: Place[], uf?: string): Game => ({
   city,
+  uf: uf ? uf.toLowerCase() : undefined,
   center,
   time: 8 * 3600,
   nextCallAt: 8 * 3600 + 120,
@@ -585,7 +622,7 @@ export function setVehicleSkin(
   const n = structuredClone(g);
   const v = n.vehicles.find(x => x.id === vehicleId)!;
   v.skin = skin;
-  const resolved = resolveVehicleSkin(v, library, vehicleSkins);
+  const resolved = resolveVehicleSkin(v, library, vehicleSkins, n.vehicles, n.uf);
   say(n, `Pintura de ${v.id} alterada para ${resolved.name}.`);
   return n;
 }

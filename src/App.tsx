@@ -64,6 +64,7 @@ import { AdminMasterModal, AdminTab } from './components/AdminMasterModal';
 import { ChatDrawer } from './components/ChatDrawer';
 import { EmergencyOpsDrawer, OpsPanelTab } from './components/EmergencyOpsDrawer';
 import { IntelligentDispatchDrawer } from './components/IntelligentDispatchDrawer';
+import { OnlineMode } from './components/OnlineMode';
 import { User, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
 import {
   CloudGameSnapshot,
@@ -107,7 +108,7 @@ import {
   toPatrolVehicle,
 } from './game/intelligentDispatch';
 
-type ScreenState = 'TITLE_MENU' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'GAME_OVER';
+type ScreenState = 'TITLE_MENU' | 'ONLINE' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'GAME_OVER';
 
 const SIM_SECONDS_PER_REAL_SEC = 15;
 
@@ -163,7 +164,9 @@ export default function App() {
   const cityMap = useMemo(() => buildCityMapForPreset(activePreset), [activePreset]);
 
   // 60fps simulation refs (canvas reads directly from gameRef without React re-renders)
-  const gameRef = useRef<Game>(newGame(cityPreset.name, cityPreset.center, cityMap.places));
+  const gameRef = useRef<Game>(
+    newGame(cityPreset.name, cityPreset.center, cityMap.places, cityPreset.state)
+  );
   const cityControlRef = useRef<number>(100);
   const fastResolvedRef = useRef<number>(0);
   const endlessRef = useRef<boolean>(false);
@@ -366,7 +369,7 @@ export default function App() {
       if (CITY_PRESETS.some(c => c.id === preset.id)) {
         setSelectedCityId(preset.id);
       }
-      const fresh = newGame(preset.name, preset.center, mapForCity.places);
+      const fresh = newGame(preset.name, preset.center, mapForCity.places, preset.state);
       fresh.money = masterSettingsRef.current.startingMoney;
       gameRef.current = applyMandatoryStateSkin(
         fresh,
@@ -596,7 +599,13 @@ export default function App() {
       const updated = after.vehicles.find(v => v.id === vehicleId);
       soundFX.playArrive();
       if (updated) {
-        const resolved = resolveVehicleSkin(updated, skinLibrary, vehicleSkinsRef.current);
+        const resolved = resolveVehicleSkin(
+          updated,
+          skinLibrary,
+          vehicleSkinsRef.current,
+          after.vehicles,
+          activeStateRef.current
+        );
         mapRef.current?.spawnEffect(updated.pos, resolved.body, resolved.name);
       }
       syncUI();
@@ -1147,7 +1156,13 @@ export default function App() {
     }
     const firstVehicle = uiGame.vehicles[0];
     if (firstVehicle) {
-      const resolved = resolveVehicleSkin(firstVehicle, skinLibrary, vehicleSkins);
+      const resolved = resolveVehicleSkin(
+        firstVehicle,
+        skinLibrary,
+        vehicleSkins,
+        uiGame.vehicles,
+        activePreset.state
+      );
       return {
         name: resolved.name,
         color: resolved.body,
@@ -1637,6 +1652,19 @@ export default function App() {
       />
     ) : null;
 
+  if (screen === 'ONLINE') {
+    return (
+      <>
+        <OnlineMode
+          currentUser={currentUser}
+          skinLibrary={skinLibrary}
+          onExit={() => setScreen('TITLE_MENU')}
+        />
+        {adminModalElement}
+      </>
+    );
+  }
+
   if (screen === 'TITLE_MENU') {
     return (
       <>
@@ -1654,6 +1682,7 @@ export default function App() {
             setAdminInitialTab('states');
             setAdminModalOpen(true);
           }}
+          onOpenOnline={() => setScreen('ONLINE')}
         />
         {adminModalElement}
       </>
@@ -1676,6 +1705,7 @@ export default function App() {
         previewRoute={previewRoute}
         skinLibrary={skinLibrary}
         vehicleSkins={vehicleSkins}
+        cityState={activePreset.state}
         tilt={tilt}
         isPaused={screen !== 'PLAYING' || speed === 0}
         onMapClickEmpty={handleMapClickEmpty}

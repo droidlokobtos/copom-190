@@ -537,6 +537,174 @@
         "updatedByUid",
         "updatedAt"
       ]
+    },
+    "OnlineRoom": {
+      "title": "OnlineRoom",
+      "description": "Cooperative multiplayer room hosted by an Operador COPOM synchronizing live dispatch simulation state and unit assignments.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Short uppercase room code shared with participating players."
+        },
+        "hostUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the room host (Operador COPOM)."
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display callsign of the room host."
+        },
+        "city": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Active Brazilian city name for this multiplayer session."
+        },
+        "uf": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 2,
+          "pattern": "^[A-Z]{2}$",
+          "description": "Two-letter Brazilian state abbreviation (UF) for state-aware vehicle skins."
+        },
+        "center": {
+          "type": "array",
+          "description": "Two-element [longitude, latitude] geographic center coordinate."
+        },
+        "game": {
+          "type": "object",
+          "description": "Native Firestore map containing the live cooperative simulation state."
+        },
+        "orders": {
+          "type": "object",
+          "description": "Native Firestore map mapping player unit IDs to assigned occurrence IDs."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "closed"],
+          "description": "Lifecycle state of the multiplayer room."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the room was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last host state sync."
+        }
+      },
+      "required": [
+        "roomCode",
+        "hostUid",
+        "hostName",
+        "city",
+        "uf",
+        "center",
+        "game",
+        "orders",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OnlineRoomPlayer": {
+      "title": "OnlineRoomPlayer",
+      "description": "Participant joined to a cooperative multiplayer room either as the host Operador or a field unit.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the player."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Parent room code."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Player callsign displayed in the roster and unit identifier."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["OPERADOR", "PM", "GM", "PC", "BOMBEIROS", "SAMU", "DC"],
+          "description": "Assigned role in the cooperative room."
+        },
+        "go": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]*$",
+          "description": "Occurrence ID confirmed by the field player when departing to scene."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player joined the room."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the player last updated mission confirmation."
+        }
+      },
+      "required": ["uid", "roomCode", "name", "role", "go", "joinedAt", "updatedAt"]
+    },
+    "OnlineRadioMessage": {
+      "title": "OnlineRadioMessage",
+      "description": "Push-to-talk audio radio transmission sent by a connected member of a cooperative multiplayer room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the transmitting player."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Parent multiplayer room code."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display callsign of the transmitting player."
+        },
+        "audio": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 900000,
+          "description": "Base64 audio data URI recorded via MediaRecorder."
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the radio transmission."
+        }
+      },
+      "required": ["uid", "roomCode", "name", "audio", "at"]
     }
   },
   "firestore": {
@@ -583,6 +751,18 @@
     "/chatReports/{reportId}": {
       "schema": { "$ref": "#/entities/ChatReport" },
       "description": "Moderation reports submitted by players and reviewed exclusively by Admin Master."
+    },
+    "/rooms/{roomCode}": {
+      "schema": { "$ref": "#/entities/OnlineRoom" },
+      "description": "Cooperative multiplayer room document managed by its Operador COPOM host."
+    },
+    "/rooms/{roomCode}/players/{playerUid}": {
+      "schema": { "$ref": "#/entities/OnlineRoomPlayer" },
+      "description": "Connected players inside a cooperative multiplayer room."
+    },
+    "/rooms/{roomCode}/radio/{messageId}": {
+      "schema": { "$ref": "#/entities/OnlineRadioMessage" },
+      "description": "Push-to-talk voice radio transmissions scoped to a cooperative multiplayer room."
     }
   }
 }

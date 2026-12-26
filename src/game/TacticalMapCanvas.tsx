@@ -1097,7 +1097,7 @@ export const TacticalMapCanvas = React.forwardRef<TacticalMapHandle, TacticalMap
             vy += Math.sin(angle) * 19;
           }
 
-          const skin = resolveVehicleSkin(v, skinsLib);
+          const skin = resolveVehicleSkin(v, skinsLib, undefined, game.vehicles);
           const color = skin.body;
           const isMaintenance = v.status === 'manutencao';
           const activeLights =

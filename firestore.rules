@@ -22,6 +22,13 @@ service cloud.firestore {
         roomId.matches('^(general|state_[A-Z]{2}|city_[a-z0-9_]+_[A-Z]{2})$');
     }
 
+    function isValidOnlineRoomCode(code) {
+      return code is string &&
+        code.size() >= 4 &&
+        code.size() <= 12 &&
+        code.matches('^[A-Z0-9]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -83,12 +90,13 @@ service cloud.firestore {
       return g is map &&
         g.keys().hasAll(['city', 'center', 'time', 'nextCallAt', 'money', 'resolved', 'seq', 'bases', 'vehicles', 'calls', 'log']) &&
         g.keys().hasOnly([
-          'city', 'center', 'time', 'nextCallAt', 'money', 'resolved', 'seq',
+          'city', 'uf', 'center', 'time', 'nextCallAt', 'money', 'resolved', 'seq',
           'places', 'floodUntil', 'nextBill', 'ledger', 'pendingFlood',
           'investigations', 'eagleDeployments', 'eagleBasePos', 'eagleBaseName',
           'bases', 'vehicles', 'calls', 'log'
         ]) &&
         g.city is string && g.city.size() >= 1 && g.city.size() <= 80 &&
+        (!('uf' in g) || (g.uf is string && g.uf.size() <= 4 && g.uf.matches('^[a-zA-Z]{0,4}$'))) &&
         isValidCoordPair(g.center) &&
         g.time is number && g.time >= 0 &&
         g.nextCallAt is number && g.nextCallAt >= 0 &&
@@ -378,6 +386,73 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isOnlineRoomHost(roomCode) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid;
+    }
+
+    function isOnlineRoomMember(roomCode) {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)/players/$(request.auth.uid));
+    }
+
+    function isValidOnlineRoom(data, roomCode) {
+      return data is map &&
+        data.keys().hasAll([
+          'roomCode', 'hostUid', 'hostName', 'city', 'uf', 'center',
+          'game', 'orders', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'roomCode', 'hostUid', 'hostName', 'city', 'uf', 'center',
+          'game', 'orders', 'status', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidOnlineRoomCode(data.roomCode) &&
+        data.roomCode == roomCode &&
+        isValidId(data.hostUid) &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 60 &&
+        data.city is string && data.city.size() >= 1 && data.city.size() <= 80 &&
+        isValidStateCode(data.uf) &&
+        isValidCoordPair(data.center) &&
+        isValidGameMap(data.game) &&
+        data.orders is map && data.orders.size() <= 60 &&
+        data.status in ['active', 'closed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOnlinePlayer(data, roomCode, playerUid) {
+      return data is map &&
+        data.keys().hasAll(['uid', 'roomCode', 'name', 'role', 'go', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'roomCode', 'name', 'role', 'go', 'joinedAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == playerUid &&
+        isValidOnlineRoomCode(data.roomCode) &&
+        data.roomCode == roomCode &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.role in ['OPERADOR', 'PM', 'GM', 'PC', 'BOMBEIROS', 'SAMU', 'DC'] &&
+        data.go is string && data.go.size() <= 64 && data.go.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidOnlineRadioMessage(data, roomCode) {
+      return data is map &&
+        data.keys().hasAll(['uid', 'roomCode', 'name', 'audio', 'at']) &&
+        data.keys().hasOnly(['uid', 'roomCode', 'name', 'audio', 'at']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        isValidOnlineRoomCode(data.roomCode) &&
+        data.roomCode == roomCode &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 60 &&
+        data.audio is string &&
+        data.audio.size() >= 12 &&
+        data.audio.size() <= 900000 &&
+        data.audio.matches('^data:audio/.*') &&
+        data.at is timestamp;
+    }
+
     match /saves/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -628,6 +703,114 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
 
       allow delete: if isAdminMaster() && isValidId(reportId);
+    }
+
+    match /rooms/{roomCode} {
+      allow get: if isSignedIn() && isValidOnlineRoomCode(roomCode);
+      allow list: if false;
+
+      allow create: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidOnlineRoom(incoming(), roomCode) &&
+        incoming().hostUid == request.auth.uid &&
+        incoming().status == 'active' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidOnlineRoom(incoming(), roomCode) &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().hostUid == existing().hostUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdminMaster() ||
+          (existing().status == 'active' &&
+            existing().hostUid == request.auth.uid &&
+            incoming().status == 'active' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['game', 'orders', 'updatedAt'])) ||
+          (existing().status == 'active' &&
+            existing().hostUid == request.auth.uid &&
+            incoming().status == 'closed' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        (existing().hostUid == request.auth.uid || isAdminMaster());
+    }
+
+    match /rooms/{roomCode}/players/{playerUid} {
+      allow get: if isSignedIn() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(playerUid) &&
+        (isOwner(playerUid) || isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode) || isAdminMaster());
+
+      allow list: if isSignedIn() &&
+        isValidOnlineRoomCode(roomCode) &&
+        resource.data.roomCode == roomCode &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode) || isAdminMaster());
+
+      allow create: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(playerUid) &&
+        isOwner(playerUid) &&
+        isValidOnlinePlayer(incoming(), roomCode, playerUid) &&
+        incoming().go == '' &&
+        incoming().joinedAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'active' &&
+        (incoming().role != 'OPERADOR' ||
+          get(/databases/$(database)/documents/rooms/$(roomCode)).data.hostUid == request.auth.uid);
+
+      allow update: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(playerUid) &&
+        isOwner(playerUid) &&
+        isValidOnlinePlayer(incoming(), roomCode, playerUid) &&
+        incoming().uid == existing().uid &&
+        incoming().roomCode == existing().roomCode &&
+        incoming().role == existing().role &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'active' && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['go', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['name', 'go', 'updatedAt'])
+        );
+
+      allow delete: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(playerUid) &&
+        (isOwner(playerUid) || isOnlineRoomHost(roomCode) || isAdminMaster());
+    }
+
+    match /rooms/{roomCode}/radio/{messageId} {
+      allow get: if isSignedIn() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(messageId) &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode) || isAdminMaster());
+
+      allow list: if isSignedIn() &&
+        isValidOnlineRoomCode(roomCode) &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode) || isAdminMaster());
+
+      allow create: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(messageId) &&
+        isValidOnlineRadioMessage(incoming(), roomCode) &&
+        incoming().at == request.time &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'active' &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode));
+
+      allow update: if false;
+
+      allow delete: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(messageId) &&
+        (isOwner(existing().uid) || isOnlineRoomHost(roomCode) || isAdminMaster());
     }
   }
 }

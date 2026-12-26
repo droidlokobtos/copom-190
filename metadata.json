@@ -1,6 +1,6 @@
 {
   "name": "Central 190",
   "description": "Simulador tático de despacho de emergências para Polícia Militar, Bombeiros e SAMU em cidades brasileiras.",
-  "requestFramePermissions": [],
+  "requestFramePermissions": ["microphone"],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }
