@@ -453,6 +453,30 @@ service cloud.firestore {
         data.at is timestamp;
     }
 
+    function isValidOnlineSignal(data, roomCode) {
+      return data is map &&
+        data.keys().hasAll(['from', 'to']) &&
+        data.keys().hasOnly([
+          'from', 'to', 'roomCode', 'type', 'sid', 'sdp', 'candidate',
+          'candidates', 'offer', 'answer', 'at', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.from) &&
+        data.from == request.auth.uid &&
+        isValidId(data.to) &&
+        data.to != request.auth.uid &&
+        (!('roomCode' in data) || (isValidOnlineRoomCode(data.roomCode) && data.roomCode == roomCode)) &&
+        (!('type' in data) || (data.type is string && data.type.size() >= 1 && data.type.size() <= 32)) &&
+        (!('sid' in data) || (data.sid is string && data.sid.size() >= 1 && data.sid.size() <= 64)) &&
+        (!('sdp' in data) || (data.sdp is string && data.sdp.size() <= 20000)) &&
+        (!('candidate' in data) || (data.candidate is string && data.candidate.size() <= 2000) || (data.candidate is map && data.candidate.size() <= 10)) &&
+        (!('candidates' in data) || (data.candidates is list && data.candidates.size() <= 60 && (data.candidates.size() == 0 || data.candidates[0] is map || data.candidates[0] is string))) &&
+        (!('offer' in data) || (data.offer is string && data.offer.size() <= 20000) || (data.offer is map && data.offer.size() <= 6)) &&
+        (!('answer' in data) || (data.answer is string && data.answer.size() <= 20000) || (data.answer is map && data.answer.size() <= 6)) &&
+        (!('at' in data) || data.at == request.time) &&
+        (!('createdAt' in data) || data.createdAt is timestamp) &&
+        (!('updatedAt' in data) || data.updatedAt == request.time);
+    }
+
     match /saves/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -811,6 +835,51 @@ service cloud.firestore {
         isValidOnlineRoomCode(roomCode) &&
         isValidId(messageId) &&
         (isOwner(existing().uid) || isOnlineRoomHost(roomCode) || isAdminMaster());
+    }
+
+    match /rooms/{roomCode}/signals/{signalId} {
+      allow get: if isSignedIn() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(signalId) &&
+        (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid) &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode));
+
+      allow list: if isSignedIn() &&
+        isValidOnlineRoomCode(roomCode) &&
+        resource.data.to == request.auth.uid &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode));
+
+      allow create: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(signalId) &&
+        isValidOnlineSignal(incoming(), roomCode) &&
+        (!('createdAt' in incoming()) || incoming().createdAt == request.time) &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'active' &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode));
+
+      allow update: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(signalId) &&
+        isValidOnlineSignal(incoming(), roomCode) &&
+        existing().from == request.auth.uid &&
+        incoming().from == existing().from &&
+        incoming().to == existing().to &&
+        (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'type', 'sid', 'sdp', 'candidate', 'candidates', 'offer', 'answer', 'at', 'updatedAt'
+        ]) &&
+        exists(/databases/$(database)/documents/rooms/$(roomCode)) &&
+        get(/databases/$(database)/documents/rooms/$(roomCode)).data.status == 'active' &&
+        (isOnlineRoomMember(roomCode) || isOnlineRoomHost(roomCode));
+
+      allow delete: if isVerified() &&
+        isValidOnlineRoomCode(roomCode) &&
+        isValidId(signalId) &&
+        (existing().from == request.auth.uid ||
+          existing().to == request.auth.uid ||
+          isOnlineRoomHost(roomCode) ||
+          isAdminMaster());
     }
   }
 }

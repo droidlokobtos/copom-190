@@ -65,12 +65,43 @@ import { RadioPTT } from './RadioPTT';
 
 const FIELD_ROLES: Exclude<OnlineRole, 'OPERADOR'>[] = [
   'PM',
-  'GM',
   'PC',
   'BOMBEIROS',
   'SAMU',
   'DC',
+  'GM',
 ];
+
+// Toque de chamado (3 bipes de 950 Hz)
+let callAlertAudio: AudioContext | undefined;
+function unlockCallAudio() {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    callAlertAudio ??= new AudioCtx();
+    void callAlertAudio.resume();
+  } catch {
+    // Ignore audio context restrictions
+  }
+}
+
+function ringCallAlert() {
+  try {
+    unlockCallAudio();
+    if (!callAlertAudio) return;
+    [0, 0.35, 0.7].forEach(delay => {
+      const tone = callAlertAudio!.createOscillator();
+      tone.frequency.value = 950;
+      tone.connect(callAlertAudio!.destination);
+      tone.start(callAlertAudio!.currentTime + delay);
+      tone.stop(callAlertAudio!.currentTime + delay + 0.2);
+    });
+  } catch {
+    // Ignore autoplay restrictions
+  }
+}
 
 const STATUS_LABEL: Record<string, string> = {
   disponivel: 'Disponível',
@@ -91,13 +122,6 @@ function generateRoomCode(): string {
     out += alphabet[Math.floor(Math.random() * alphabet.length)];
   }
   return out;
-}
-
-function offsetPos(center: Pos, index: number): Pos {
-  if (index === 0) return [center[0], center[1]];
-  const angle = (index * 137.5 * Math.PI) / 180;
-  const radius = 0.0012 + (index % 4) * 0.00045;
-  return [center[0] + Math.cos(angle) * radius, center[1] + Math.sin(angle) * radius];
 }
 
 interface OnlineModeProps {
@@ -271,6 +295,7 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
   const handleCreateRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busyAction) return;
+    unlockCallAudio();
     setError('');
     setBusyAction('create');
     try {
@@ -280,14 +305,40 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
 
       const preset = await searchBrazilianCity(cityQuery);
       const localMap = buildCityMapForPreset(preset);
-      const places = (
-        await fetchRealCityPlaces(preset.center, localMap.places).catch(() => localMap.places)
-      ).filter(p => p.kind !== 'escola');
+      const [rawPlaces, realStreets] = await Promise.all([
+        fetchRealCityPlaces(preset.center, localMap.places).catch(() => localMap.places),
+        fetchRealCityStreets(preset.center).catch(() => [] as StreetSample[]),
+      ]);
+      const places = rawPlaces.filter(p => p.kind !== 'escola');
+      if (realStreets.length > 0) {
+        streetsRef.current = realStreets;
+      }
+
+      // Todas as sedes já nascem prontas em ruas distribuídas pela cidade
+      const usedBasePositions: Pos[] = [];
+      const bases = FIELD_ROLES.map(agency => {
+        let pos: Pos;
+        if (realStreets.length > 0) {
+          const sample = realStreets[Math.floor(Math.random() * realStreets.length)];
+          pos = [sample.pos[0], sample.pos[1]];
+        } else {
+          const picked = pickRandomCallLocation(localMap, usedBasePositions, [preset.center], true);
+          pos = picked.pos;
+        }
+        usedBasePositions.push(pos);
+        return {
+          id: `Sede-${agency}`,
+          agency: agency as Agency,
+          pos,
+          name: `Sede ${AGENCIES[agency].short}`,
+        };
+      });
 
       const initialGame = newGame(preset.name, preset.center, places, preset.state);
       initialGame.resolved = 10;
+      initialGame.bases = bases;
       initialGame.log = [
-        `Sala operacional iniciada em ${preset.name}/${preset.state}. Aguardando equipes.`,
+        `Sala operacional iniciada em ${preset.name}/${preset.state} com todas as sedes ativas.`,
       ];
       initialGame.nextCallAt = initialGame.time + 40;
 
@@ -332,6 +383,7 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
   const handleJoinRoom = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busyAction) return;
+    unlockCallAudio();
     const normalizedCode = sanitizeOnlineRoomCode(roomCodeInput);
     if (normalizedCode.length < 4) {
       setError('Digite o código da sala para entrar.');
@@ -447,31 +499,32 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
       const nextOrders: Record<string, string> = { ...ordersRef.current };
       let immediateSync = false;
 
-      // 0. Remove vehicles & unused bases of players who left the room
+      // 0. Remove vehicles of players who left the room (bases stay permanently on the map)
       if (playersRef.current.length > 0) {
         const crew = playersRef.current.filter(p => p.role !== 'OPERADOR');
         const activeIds = new Set(crew.map(p => unitId(p)));
-        const activeAgencies = new Set<Agency>(crew.map(p => p.role as Agency));
         const beforeVehicles = n.vehicles.length;
-        const beforeBases = n.bases.length;
         n.vehicles = n.vehicles.filter(v => activeIds.has(v.id));
-        n.bases = n.bases.filter(b => activeAgencies.has(b.agency));
-        if (n.vehicles.length !== beforeVehicles || n.bases.length !== beforeBases) {
+        if (n.vehicles.length !== beforeVehicles) {
           immediateSync = true;
         }
       }
 
-      // 1. Spawn connected field players as bases + vehicles
-      let fieldIndex = 0;
+      // 1. Spawn connected field players at their agency headquarters
       for (const p of playersRef.current) {
         if (p.role === 'OPERADOR') continue;
         const id = unitId(p);
         const agency = p.role as Agency;
         const baseId = `Sede-${agency}`;
-        const spawnPos = offsetPos(n.center, fieldIndex++);
+        const existingBase = n.bases.find(b => b.id === baseId);
 
-        if (!n.bases.some(b => b.id === baseId)) {
-          n.bases.push({ id: baseId, agency, pos: spawnPos, name: `Base ${AGENCIES[agency].short}` });
+        if (!existingBase) {
+          n.bases.push({
+            id: baseId,
+            agency,
+            pos: [n.center[0], n.center[1]],
+            name: `Sede ${AGENCIES[agency].short}`,
+          });
           immediateSync = true;
         }
         if (!n.vehicles.some(v => v.id === id)) {
@@ -480,12 +533,15 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
             id,
             agency,
             base: baseId,
-            pos: baseObj ? [baseObj.pos[0], baseObj.pos[1]] : spawnPos,
+            pos: baseObj ? [baseObj.pos[0], baseObj.pos[1]] : [n.center[0], n.center[1]],
             status: 'disponivel',
             fuel: 100,
             km: 0,
           });
-          n.log = [`${formatClock(n.time)}  Equipe ${p.name} (${AGENCIES[agency].short}) entrou em patrulha.`, ...n.log].slice(0, 40);
+          n.log = [
+            `${formatClock(n.time)}  Equipe ${p.name} (${AGENCIES[agency].short}) entrou em patrulha.`,
+            ...n.log,
+          ].slice(0, 40);
           immediateSync = true;
         }
 
@@ -510,14 +566,12 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
       }
 
       // 3. Advance simulation tick (10 sim-seconds per real second)
-      if (n.vehicles.length > 0) {
-        const { game: ticked } = tickWithEvents(n, 10);
-        n = ticked;
-      }
+      const { game: ticked } = tickWithEvents(n, 10);
+      n = ticked;
 
-      // 4. Spawn new calls only for agencies currently present in the room
+      // 4. Spawn new calls (when teams are present, only open calls they can handle)
       const openCalls = n.calls.filter(c => !c.done);
-      if (n.vehicles.length > 0 && (n.pendingFlood || (n.time >= n.nextCallAt && openCalls.length < 5))) {
+      if (n.pendingFlood || (n.time >= n.nextCallAt && openCalls.length < 5)) {
         let street = 'Av. Central';
         let pos: Pos = n.center;
         if (streetsRef.current.length > 0) {
@@ -535,10 +589,14 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
           pos = picked.pos;
         }
         let spawned = false;
-        for (let attempt = 0; attempt < 20; attempt++) {
+        for (let attempt = 0; attempt < 30; attempt++) {
           const candidate = addCall(n, street, pos, Boolean(n.pendingFlood));
           const latest = candidate.calls[candidate.calls.length - 1];
-          if (latest && latest.needs.every(a => n.bases.some(b => b.agency === a))) {
+          if (
+            latest &&
+            (n.vehicles.length === 0 ||
+              latest.needs.every(a => n.vehicles.some(v => v.agency === a)))
+          ) {
             n = candidate;
             spawned = true;
             break;
@@ -547,7 +605,7 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
         if (!spawned) {
           n.pendingFlood = 0;
         }
-        n.nextCallAt = n.time + 260;
+        n.nextCallAt = n.time + 300;
         immediateSync = true;
       }
 
@@ -662,29 +720,18 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
     }
   };
 
-  // Audio alert and vibration when a field player receives a mission assignment
-  const assignedMissionId = me && !isHost ? orders[unitId(me)] ?? '' : '';
+  // O chamado toca no operador; a missão toca na equipe
+  const alertSignal = !me
+    ? ''
+    : isHost
+      ? game?.calls.filter(c => !c.done).slice(-1)[0]?.id ?? ''
+      : orders[unitId(me)] ?? '';
+
   useEffect(() => {
-    if (!assignedMissionId) return;
-    try {
-      navigator.vibrate?.([300, 100, 300]);
-      const AudioCtx =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-      if (!AudioCtx) return;
-      const audio = new AudioCtx();
-      const tone = audio.createOscillator();
-      tone.frequency.value = 880;
-      tone.connect(audio.destination);
-      tone.start();
-      tone.stop(audio.currentTime + 0.4);
-      tone.onended = () => {
-        void audio.close();
-      };
-    } catch {
-      // Ignore autoplay/vibrate restrictions
-    }
-  }, [assignedMissionId]);
+    if (!alertSignal) return;
+    navigator.vibrate?.([300, 100, 300]);
+    ringCallAlert();
+  }, [alertSignal]);
 
   const handleExitRoom = async () => {
     // Field players remove their unit on leave; host keeps room active so they can reconnect
@@ -989,13 +1036,8 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
                 <button
                   type="button"
                   onClick={handleSpawnCallNow}
-                  disabled={fieldPlayersCount === 0}
-                  title={
-                    fieldPlayersCount === 0
-                      ? 'Aguarde ao menos uma equipe entrar na sala'
-                      : 'Gerar nova ocorrência agora'
-                  }
-                  className="px-2 py-1 rounded text-[11px] font-semibold bg-blue-600/25 hover:bg-blue-600/40 disabled:opacity-40 border border-blue-500/40 text-blue-200 cursor-pointer"
+                  title="Gerar nova ocorrência agora"
+                  className="px-2 py-1 rounded text-[11px] font-semibold bg-blue-600/25 hover:bg-blue-600/40 border border-blue-500/40 text-blue-200 cursor-pointer"
                 >
                   + Chamado
                 </button>

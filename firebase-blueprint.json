@@ -705,6 +705,84 @@
         }
       },
       "required": ["uid", "roomCode", "name", "audio", "at"]
+    },
+    "OnlineSignal": {
+      "title": "OnlineSignal",
+      "description": "Peer-to-peer WebRTC signaling message exchanged between two members of a cooperative multiplayer room.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the sender."
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Authenticated Firebase UID of the recipient."
+        },
+        "roomCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 12,
+          "pattern": "^[A-Z0-9]+$",
+          "description": "Optional parent multiplayer room code."
+        },
+        "type": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "description": "Signal type (e.g., offer, answer, candidate)."
+        },
+        "sid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "Session identifier matching a WebRTC offer/answer handshake."
+        },
+        "sdp": {
+          "type": "string",
+          "maxLength": 20000,
+          "description": "Serialized WebRTC Session Description Protocol payload."
+        },
+        "candidate": {
+          "type": "string",
+          "maxLength": 2000,
+          "description": "Serialized ICE candidate."
+        },
+        "candidates": {
+          "type": "array",
+          "description": "Bounded list of ICE candidates."
+        },
+        "offer": {
+          "type": "object",
+          "description": "WebRTC offer object."
+        },
+        "answer": {
+          "type": "object",
+          "description": "WebRTC answer object."
+        },
+        "at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the signal update."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the signal was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the signal was last updated."
+        }
+      },
+      "required": ["from", "to"]
     }
   },
   "firestore": {
@@ -763,6 +841,10 @@
     "/rooms/{roomCode}/radio/{messageId}": {
       "schema": { "$ref": "#/entities/OnlineRadioMessage" },
       "description": "Push-to-talk voice radio transmissions scoped to a cooperative multiplayer room."
+    },
+    "/rooms/{roomCode}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/OnlineSignal" },
+      "description": "Peer-to-peer WebRTC signaling documents exchanged between members of a cooperative multiplayer room."
     }
   }
 }
