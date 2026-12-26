@@ -783,6 +783,196 @@
         }
       },
       "required": ["from", "to"]
+    },
+    "VoiceRoomParticipant": {
+      "title": "VoiceRoomParticipant",
+      "description": "Authenticated user currently connected to a real-time Voice Chat room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "enum": ["sala-geral", "sala-musica", "sala-games", "sala-conversa"]
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "muted": { "type": "boolean" },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "roomId", "name", "muted", "joinedAt", "updatedAt"]
+    },
+    "VoiceRoomSignal": {
+      "title": "VoiceRoomSignal",
+      "description": "WebRTC offer/answer signaling payload exchanged between participants in a Voice Chat room.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "roomId": {
+          "type": "string",
+          "enum": ["sala-geral", "sala-musica", "sala-games", "sala-conversa"]
+        },
+        "type": { "type": "string", "enum": ["offer", "answer"] },
+        "sid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sdp": { "type": "string", "maxLength": 20000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["from", "to", "roomId", "type", "sid", "sdp", "updatedAt"]
+    },
+    "RadioUnit": {
+      "title": "RadioUnit",
+      "description": "Authenticated player or COPOM operator connected to the real-time operational emergency radio.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "callsign": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "BOMBEIROS",
+            "POLICIA_CIVIL",
+            "POLICIA_MILITAR",
+            "SAMU",
+            "DEFESA_CIVIL",
+            "GERAL",
+            "COPOM"
+          ]
+        },
+        "role": { "type": "string", "enum": ["PLAYER", "COPOM"] },
+        "active": { "type": "boolean" },
+        "transmitting": { "type": "boolean" },
+        "copomTargetChannel": {
+          "type": "string",
+          "enum": [
+            "BOMBEIROS",
+            "POLICIA_CIVIL",
+            "POLICIA_MILITAR",
+            "SAMU",
+            "DEFESA_CIVIL",
+            "GERAL"
+          ]
+        },
+        "copomTargetUserId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "joinedAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "name",
+        "callsign",
+        "channel",
+        "role",
+        "active",
+        "transmitting",
+        "copomTargetChannel",
+        "copomTargetUserId",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "RadioSignal": {
+      "title": "RadioSignal",
+      "description": "Peer-to-peer WebRTC offer/answer signaling payload between connected operational radio units.",
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "to": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "type": { "type": "string", "enum": ["offer", "answer"] },
+        "sid": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "sdp": { "type": "string", "minLength": 1, "maxLength": 20000 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["from", "to", "type", "sid", "sdp", "updatedAt"]
+    },
+    "RadioCall": {
+      "title": "RadioCall",
+      "description": "Emergency radio call placed by a field unit to the COPOM dispatcher queue.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "callerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "callerName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "callsign": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "channel": {
+          "type": "string",
+          "enum": [
+            "BOMBEIROS",
+            "POLICIA_CIVIL",
+            "POLICIA_MILITAR",
+            "SAMU",
+            "DEFESA_CIVIL",
+            "GERAL"
+          ]
+        },
+        "message": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["WAITING", "ANSWERED", "CLOSED"] },
+        "answeredByUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]*$"
+        },
+        "answeredByName": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "callerId",
+        "callerName",
+        "callsign",
+        "channel",
+        "message",
+        "status",
+        "answeredByUid",
+        "answeredByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -845,6 +1035,26 @@
     "/rooms/{roomCode}/signals/{signalId}": {
       "schema": { "$ref": "#/entities/OnlineSignal" },
       "description": "Peer-to-peer WebRTC signaling documents exchanged between members of a cooperative multiplayer room."
+    },
+    "/voiceRooms/{roomId}/participants/{playerUid}": {
+      "schema": { "$ref": "#/entities/VoiceRoomParticipant" },
+      "description": "Active voice room participants with live microphone status."
+    },
+    "/voiceRooms/{roomId}/signals/{signalId}": {
+      "schema": { "$ref": "#/entities/VoiceRoomSignal" },
+      "description": "WebRTC offer/answer signaling documents for multi-user voice rooms."
+    },
+    "/radioUnits/{userId}": {
+      "schema": { "$ref": "#/entities/RadioUnit" },
+      "description": "Connected field units and COPOM operators on the operational emergency radio."
+    },
+    "/radioSignals/{signalId}": {
+      "schema": { "$ref": "#/entities/RadioSignal" },
+      "description": "Peer-to-peer WebRTC signaling documents for operational emergency radio."
+    },
+    "/radioCalls/{callId}": {
+      "schema": { "$ref": "#/entities/RadioCall" },
+      "description": "Real-time queue of unit calls requesting COPOM dispatch."
     }
   }
 }

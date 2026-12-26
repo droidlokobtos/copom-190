@@ -29,6 +29,25 @@ service cloud.firestore {
         code.matches('^[A-Z0-9]+$');
     }
 
+    function isValidVoiceRoomId(roomId) {
+      return roomId is string &&
+        roomId in ['sala-geral', 'sala-musica', 'sala-games', 'sala-conversa'];
+    }
+
+    function isValidRadioChannel(channel) {
+      return channel is string &&
+        channel in [
+          'BOMBEIROS', 'POLICIA_CIVIL', 'POLICIA_MILITAR',
+          'SAMU', 'DEFESA_CIVIL', 'GERAL'
+        ];
+    }
+
+    function isRadioCopom() {
+      return isSignedIn() &&
+        exists(/databases/$(database)/documents/radioUnits/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/radioUnits/$(request.auth.uid)).data.role == 'COPOM';
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -477,6 +496,103 @@ service cloud.firestore {
         (!('updatedAt' in data) || data.updatedAt == request.time);
     }
 
+    function isValidVoiceParticipant(data, roomId, playerUid) {
+      return data is map &&
+        data.keys().hasAll(['uid', 'roomId', 'name', 'muted', 'joinedAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'roomId', 'name', 'muted', 'joinedAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.uid == playerUid &&
+        isValidVoiceRoomId(data.roomId) &&
+        data.roomId == roomId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 30 &&
+        data.muted is bool &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVoiceSignal(data, roomId) {
+      return data is map &&
+        data.keys().hasAll(['from', 'to', 'roomId', 'type', 'sid', 'sdp', 'updatedAt']) &&
+        data.keys().hasOnly(['from', 'to', 'roomId', 'type', 'sid', 'sdp', 'updatedAt']) &&
+        isValidId(data.from) &&
+        data.from == request.auth.uid &&
+        isValidId(data.to) &&
+        data.to != request.auth.uid &&
+        isValidVoiceRoomId(data.roomId) &&
+        data.roomId == roomId &&
+        data.type in ['offer', 'answer'] &&
+        data.sid is string && data.sid.size() >= 1 && data.sid.size() <= 64 &&
+        data.sdp is string && data.sdp.size() >= 1 && data.sdp.size() <= 20000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRadioUnit(data, userId) {
+      return data is map &&
+        data.keys().hasAll([
+          'userId', 'name', 'callsign', 'channel', 'role', 'active',
+          'transmitting', 'copomTargetChannel', 'copomTargetUserId', 'joinedAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'name', 'callsign', 'channel', 'role', 'active',
+          'transmitting', 'copomTargetChannel', 'copomTargetUserId', 'joinedAt', 'updatedAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        data.userId == userId &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 40 &&
+        data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 24 &&
+        data.role in ['PLAYER', 'COPOM'] &&
+        ((data.role == 'COPOM' && data.channel == 'COPOM') ||
+          (data.role == 'PLAYER' && isValidRadioChannel(data.channel))) &&
+        data.active is bool &&
+        data.transmitting is bool &&
+        isValidRadioChannel(data.copomTargetChannel) &&
+        data.copomTargetUserId is string && data.copomTargetUserId.size() <= 128 &&
+        data.copomTargetUserId.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.joinedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRadioSignal(data) {
+      return data is map &&
+        data.keys().hasAll(['from', 'to', 'type', 'sid', 'sdp', 'updatedAt']) &&
+        data.keys().hasOnly(['from', 'to', 'type', 'sid', 'sdp', 'updatedAt']) &&
+        isValidId(data.from) &&
+        data.from == request.auth.uid &&
+        isValidId(data.to) &&
+        data.to != request.auth.uid &&
+        data.type in ['offer', 'answer'] &&
+        data.sid is string && data.sid.size() >= 1 && data.sid.size() <= 64 &&
+        data.sdp is string && data.sdp.size() >= 1 && data.sdp.size() <= 20000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRadioCall(data, callId) {
+      return data is map &&
+        data.keys().hasAll([
+          'id', 'callerId', 'callerName', 'callsign', 'channel', 'message',
+          'status', 'answeredByUid', 'answeredByName', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'callerId', 'callerName', 'callsign', 'channel', 'message',
+          'status', 'answeredByUid', 'answeredByName', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidId(data.id) &&
+        data.id == callId &&
+        isValidId(data.callerId) &&
+        data.callerName is string && data.callerName.size() >= 1 && data.callerName.size() <= 40 &&
+        data.callsign is string && data.callsign.size() >= 1 && data.callsign.size() <= 24 &&
+        isValidRadioChannel(data.channel) &&
+        data.message is string && data.message.size() <= 200 &&
+        data.status in ['WAITING', 'ANSWERED', 'CLOSED'] &&
+        data.answeredByUid is string && data.answeredByUid.size() <= 128 &&
+        data.answeredByUid.matches('^[a-zA-Z0-9_\\-]*$') &&
+        data.answeredByName is string && data.answeredByName.size() <= 40 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     match /saves/{userId} {
       allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
       allow list: if false;
@@ -880,6 +996,187 @@ service cloud.firestore {
           existing().to == request.auth.uid ||
           isOnlineRoomHost(roomCode) ||
           isAdminMaster());
+    }
+
+    match /voiceRooms/{roomId}/participants/{playerUid} {
+      allow get: if isSignedIn() && isValidVoiceRoomId(roomId) && isValidId(playerUid);
+      allow list: if isSignedIn() && isValidVoiceRoomId(roomId) && resource.data.roomId == roomId;
+
+      allow create: if isVerified() &&
+        isValidVoiceRoomId(roomId) &&
+        isValidId(playerUid) &&
+        isOwner(playerUid) &&
+        isValidVoiceParticipant(incoming(), roomId, playerUid) &&
+        incoming().joinedAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidVoiceRoomId(roomId) &&
+        isValidId(playerUid) &&
+        isOwner(playerUid) &&
+        isValidVoiceParticipant(incoming(), roomId, playerUid) &&
+        incoming().uid == existing().uid &&
+        incoming().roomId == existing().roomId &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'muted', 'updatedAt']);
+
+      allow delete: if isVerified() &&
+        isValidVoiceRoomId(roomId) &&
+        isValidId(playerUid) &&
+        (isOwner(playerUid) || isAdminMaster());
+    }
+
+    match /voiceRooms/{roomId}/signals/{signalId} {
+      allow get: if isSignedIn() &&
+        isValidVoiceRoomId(roomId) &&
+        isValidId(signalId) &&
+        (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        isValidVoiceRoomId(roomId) &&
+        resource.data.to == request.auth.uid;
+
+      allow create: if isVerified() &&
+        isValidVoiceRoomId(roomId) &&
+        isValidId(signalId) &&
+        isValidVoiceSignal(incoming(), roomId) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/voiceRooms/$(roomId)/participants/$(request.auth.uid));
+
+      allow update: if isVerified() &&
+        isValidVoiceRoomId(roomId) &&
+        isValidId(signalId) &&
+        isValidVoiceSignal(incoming(), roomId) &&
+        existing().from == request.auth.uid &&
+        incoming().from == existing().from &&
+        incoming().to == existing().to &&
+        incoming().roomId == existing().roomId &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['type', 'sid', 'sdp', 'updatedAt']) &&
+        exists(/databases/$(database)/documents/voiceRooms/$(roomId)/participants/$(request.auth.uid));
+
+      allow delete: if isVerified() &&
+        isValidVoiceRoomId(roomId) &&
+        isValidId(signalId) &&
+        (existing().from == request.auth.uid ||
+          existing().to == request.auth.uid ||
+          isAdminMaster());
+    }
+
+    match /radioUnits/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+      allow list: if isSignedIn() && resource.data.active == true;
+
+      allow create: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidRadioUnit(incoming(), userId) &&
+        incoming().active == true &&
+        incoming().joinedAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerified() &&
+        isValidId(userId) &&
+        isOwner(userId) &&
+        isValidRadioUnit(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().joinedAt == existing().joinedAt &&
+        incoming().updatedAt == request.time && (
+          isAdminMaster() ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'callsign', 'channel', 'role', 'active',
+            'transmitting', 'copomTargetChannel', 'copomTargetUserId', 'updatedAt'
+          ])
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(userId) &&
+        (isOwner(userId) || isAdminMaster());
+    }
+
+    match /radioSignals/{signalId} {
+      allow get: if isSignedIn() &&
+        isValidId(signalId) &&
+        (resource.data.to == request.auth.uid || resource.data.from == request.auth.uid);
+
+      allow list: if isSignedIn() &&
+        resource.data.to == request.auth.uid;
+
+      allow create: if isVerified() &&
+        isValidId(signalId) &&
+        isValidRadioSignal(incoming()) &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/radioUnits/$(request.auth.uid));
+
+      allow update: if isVerified() &&
+        isValidId(signalId) &&
+        isValidRadioSignal(incoming()) &&
+        existing().from == request.auth.uid &&
+        incoming().from == existing().from &&
+        incoming().to == existing().to &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['type', 'sid', 'sdp', 'updatedAt']) &&
+        exists(/databases/$(database)/documents/radioUnits/$(request.auth.uid));
+
+      allow delete: if isVerified() &&
+        isValidId(signalId) &&
+        (existing().from == request.auth.uid ||
+          existing().to == request.auth.uid ||
+          isAdminMaster());
+    }
+
+    match /radioCalls/{callId} {
+      allow get: if isSignedIn() &&
+        isValidId(callId) &&
+        (resource.data.callerId == request.auth.uid || isRadioCopom() || isAdminMaster());
+
+      allow list: if isSignedIn() &&
+        (resource.data.callerId == request.auth.uid || isRadioCopom() || isAdminMaster());
+
+      allow create: if isVerified() &&
+        isValidId(callId) &&
+        isValidRadioCall(incoming(), callId) &&
+        incoming().callerId == request.auth.uid &&
+        incoming().status == 'WAITING' &&
+        incoming().answeredByUid == '' &&
+        incoming().answeredByName == '' &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        exists(/databases/$(database)/documents/radioUnits/$(request.auth.uid));
+
+      allow update: if isVerified() &&
+        isValidId(callId) &&
+        isValidRadioCall(incoming(), callId) &&
+        incoming().id == existing().id &&
+        incoming().callerId == existing().callerId &&
+        incoming().callerName == existing().callerName &&
+        incoming().callsign == existing().callsign &&
+        incoming().channel == existing().channel &&
+        incoming().message == existing().message &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (existing().status != 'CLOSED' || isAdminMaster()) && (
+          isAdminMaster() ||
+          (isRadioCopom() &&
+            existing().status == 'WAITING' &&
+            incoming().status == 'ANSWERED' &&
+            incoming().answeredByUid == request.auth.uid &&
+            incoming().answeredByName.size() >= 1 &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'answeredByUid', 'answeredByName', 'updatedAt'
+            ])) ||
+          ((isRadioCopom() || existing().callerId == request.auth.uid) &&
+            existing().status in ['WAITING', 'ANSWERED'] &&
+            incoming().status == 'CLOSED' &&
+            incoming().answeredByUid == existing().answeredByUid &&
+            incoming().answeredByName == existing().answeredByName &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+
+      allow delete: if isVerified() &&
+        isValidId(callId) &&
+        (existing().callerId == request.auth.uid || isAdminMaster());
     }
   }
 }

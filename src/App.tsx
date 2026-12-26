@@ -65,6 +65,7 @@ import { ChatDrawer } from './components/ChatDrawer';
 import { EmergencyOpsDrawer, OpsPanelTab } from './components/EmergencyOpsDrawer';
 import { IntelligentDispatchDrawer } from './components/IntelligentDispatchDrawer';
 import { OnlineMode } from './components/OnlineMode';
+import { VoiceChatRooms } from './components/VoiceChatRooms';
 import { User, onAuthStateChanged, signInWithPopup } from 'firebase/auth';
 import {
   CloudGameSnapshot,
@@ -108,7 +109,14 @@ import {
   toPatrolVehicle,
 } from './game/intelligentDispatch';
 
-type ScreenState = 'TITLE_MENU' | 'ONLINE' | 'PLAYING' | 'PAUSED' | 'VICTORY' | 'GAME_OVER';
+type ScreenState =
+  | 'TITLE_MENU'
+  | 'ONLINE'
+  | 'VOICE_CHAT'
+  | 'PLAYING'
+  | 'PAUSED'
+  | 'VICTORY'
+  | 'GAME_OVER';
 
 const SIM_SECONDS_PER_REAL_SEC = 15;
 
@@ -1665,6 +1673,18 @@ export default function App() {
     );
   }
 
+  if (screen === 'VOICE_CHAT') {
+    return (
+      <>
+        <VoiceChatRooms
+          currentUser={currentUser}
+          onExit={() => setScreen('TITLE_MENU')}
+        />
+        {adminModalElement}
+      </>
+    );
+  }
+
   if (screen === 'TITLE_MENU') {
     return (
       <>
@@ -1683,6 +1703,7 @@ export default function App() {
             setAdminModalOpen(true);
           }}
           onOpenOnline={() => setScreen('ONLINE')}
+          onOpenVoiceChat={() => setScreen('VOICE_CHAT')}
         />
         {adminModalElement}
       </>

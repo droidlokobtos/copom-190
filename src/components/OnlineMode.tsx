@@ -949,9 +949,9 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
 
   return (
     <div
-      className={`h-full w-full grid bg-[#0b1b33] text-[#e8eef7] overflow-hidden ${
+      className={`online-shell h-full w-full grid bg-[#0b1b33] text-[#e8eef7] overflow-hidden ${
         wide
-          ? 'grid-rows-[auto_1fr] grid-cols-1'
+          ? 'online-wide grid-rows-[auto_1fr] grid-cols-1'
           : 'grid-rows-[auto_1fr_auto] grid-cols-1 md:grid-cols-[290px_1fr_240px]'
       }`}
     >
@@ -1016,7 +1016,7 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
 
       {/* Left Panel: COPOM Dispatch (Host) or Assigned Mission (Field Player) */}
       {!wide && (
-        <aside className="overflow-y-auto p-3 bg-[#152236] border-r border-white/10 space-y-3">
+        <aside className="online-panel-main overflow-y-auto p-3 bg-[#152236] border-r border-white/10 space-y-3">
           {error && (
             <div
               role="alert"
@@ -1262,7 +1262,7 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
       )}
 
       {/* Center Live MapLibre View */}
-      <div className="relative min-h-0 min-w-0 bg-[#0b111a]">
+      <div className="online-map relative min-h-0 min-w-0 bg-[#0b111a]">
         <MapLibreView
           ref={mapRef}
           cityMap={cityMap}
@@ -1287,7 +1287,7 @@ export const OnlineMode: React.FC<OnlineModeProps> = ({
 
       {/* Right Panel: Radio PTT & Connected Team Roster */}
       {!wide && (
-        <aside className="overflow-y-auto p-3 bg-[#152236] border-l border-white/10 space-y-2.5">
+        <aside className="online-panel-team overflow-y-auto p-3 bg-[#152236] border-l border-white/10 space-y-2.5">
           <RadioPTT code={roomCode} name={me.name} />
 
           <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-300">

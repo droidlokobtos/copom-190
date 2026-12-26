@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Crown, Loader2, MapPin, Play, RotateCcw, Search, Users } from 'lucide-react';
+import { Crown, Headphones, Loader2, MapPin, Play, RotateCcw, Search, Users } from 'lucide-react';
 import { CITY_PRESETS, CityPreset, searchBrazilianCity } from '../game/cities';
 import { formatMoney } from '../game/engine';
 import { PlayerRecords, SavedSession } from '../game/storage';
@@ -20,6 +20,7 @@ interface TitleScreenProps {
   isAdminMasterUser?: boolean;
   onOpenAdmin?: () => void;
   onOpenOnline?: () => void;
+  onOpenVoiceChat?: () => void;
 }
 
 export const TitleScreen: React.FC<TitleScreenProps> = ({
@@ -34,6 +35,7 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
   isAdminMasterUser = false,
   onOpenAdmin,
   onOpenOnline,
+  onOpenVoiceChat,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
   const [query, setQuery] = useState('Barretos, SP');
@@ -309,6 +311,17 @@ export const TitleScreen: React.FC<TitleScreenProps> = ({
               >
                 <Users className="w-4 h-4" />
                 Modo Online
+              </button>
+            )}
+
+            {onOpenVoiceChat && (
+              <button
+                type="button"
+                onClick={onOpenVoiceChat}
+                className="inline-flex items-center gap-2 px-4 py-3 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/35 border border-indigo-400/50 text-indigo-200 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Headphones className="w-4 h-4" />
+                Rádio / COPOM
               </button>
             )}
 

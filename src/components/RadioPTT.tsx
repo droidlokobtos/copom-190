@@ -11,11 +11,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { auth, db, sanitizeOnlineRoomCode } from '../firebase';
-
-// STUN é gratuito. Se algum aparelho não conectar, acrescente aqui um servidor TURN.
-const ICE: RTCConfiguration = {
-  iceServers: [{ urls: 'stun:stun.l.google.com:19302' }],
-};
+import { ICE, loadTurnServers } from '../services/webrtcIce';
 
 type Peer = { pc: RTCPeerConnection; sid: string; audio: HTMLAudioElement };
 
@@ -42,6 +38,10 @@ export const RadioPTT: React.FC<RadioPTTProps> = ({ code }) => {
       });
       stream.getAudioTracks().forEach(t => (t.enabled = false));
       setError('');
+      const turnWarning = await loadTurnServers();
+      if (turnWarning) {
+        setError(turnWarning);
+      }
       setMic(stream);
     } catch {
       setError('Microfone bloqueado. Abra o app em uma aba própria e permita o microfone.');
@@ -199,9 +199,7 @@ export const RadioPTT: React.FC<RadioPTTProps> = ({ code }) => {
   const talk = (on: boolean) => {
     mic?.getAudioTracks().forEach(t => (t.enabled = on));
     setTalking(on);
-    if (on) {
-      peers.current.forEach(p => p.audio.play().catch(() => {}));
-    }
+    peers.current.forEach(p => p.audio.play().catch(() => {}));
   };
 
   return (
@@ -252,7 +250,7 @@ export const RadioPTT: React.FC<RadioPTTProps> = ({ code }) => {
             onPointerUp={() => talk(false)}
             onPointerCancel={() => talk(false)}
             onContextMenu={e => e.preventDefault()}
-            className={`w-full py-4 px-3 rounded-xl border font-bold text-xs flex flex-col items-center justify-center gap-1.5 touch-none select-none transition-colors cursor-pointer ${
+            className={`radio-ptt-fab w-full py-4 px-3 rounded-xl border font-bold text-xs flex flex-col items-center justify-center gap-1.5 touch-none select-none transition-colors cursor-pointer ${
               talking
                 ? 'bg-red-600 border-red-400 text-white shadow-lg shadow-red-900/40'
                 : 'bg-[#0f223d] hover:bg-[#19355e] border-emerald-500/40 text-emerald-100'

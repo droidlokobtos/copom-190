@@ -189,3 +189,99 @@
   opacity: 0.75;
 }
 
+/* Mobile-first operational layout & floating circular PTT button */
+@media (max-width: 800px), (pointer: coarse) and (max-height: 500px) {
+  html,
+  body,
+  #root {
+    overscroll-behavior: none;
+    height: 100dvh;
+  }
+
+  .online-shell {
+    display: flex !important;
+    flex-direction: column;
+    height: 100dvh;
+    overflow: hidden;
+  }
+
+  .online-shell > header {
+    order: 0;
+    flex: none;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    white-space: nowrap;
+    padding: 6px;
+  }
+
+  .online-shell > header > div {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+  }
+
+  .online-shell > .online-map {
+    order: 1;
+    flex: 0 0 46dvh;
+  }
+
+  .online-shell.online-wide > .online-map {
+    flex: 1 1 0;
+  }
+
+  .online-shell > .online-panel-main {
+    order: 2;
+    flex: 1 1 0;
+    min-height: 0;
+    border-right: 0;
+    padding-bottom: 110px;
+  }
+
+  .online-shell > .online-panel-team {
+    order: 3;
+    flex: 0 0 20dvh;
+    border-left: 0;
+    border-top: 3px solid #2563eb;
+  }
+
+  .online-shell > footer {
+    order: 4;
+    flex: none;
+    max-height: 56px;
+    padding: 4px 8px;
+    font-size: 12px;
+  }
+
+  .online-shell button,
+  .online-shell input,
+  .online-shell select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  /* Botão do rádio PTT sempre à mão no celular */
+  .radio-ptt-fab {
+    position: fixed !important;
+    right: 12px;
+    bottom: 68px;
+    z-index: 30;
+    width: 96px !important;
+    height: 96px !important;
+    padding: 8px !important;
+    border-radius: 9999px !important;
+    text-align: center;
+    border: 3px solid #ffffff !important;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+    flex-direction: column !important;
+    justify-content: center !important;
+    align-items: center !important;
+    gap: 4px !important;
+    font-size: 11px !important;
+    line-height: 1.15 !important;
+  }
+
+  .online-shell.online-wide .radio-ptt-fab {
+    display: none !important;
+  }
+}
+
+
